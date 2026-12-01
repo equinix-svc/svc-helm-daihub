@@ -4,7 +4,7 @@
 
 AI gateway stack for a single k3s node or a two or three node k3s cluster, as **one file**: [`ai-gateway.yaml`](ai-gateway.yaml) for a single node, [`ai-gateway-cluster.yaml`](ai-gateway-cluster.yaml) for a cluster. It runs on the plain `k3s-node` image of [svc-ne-byoi-builder](https://github.com/equinix-svc/svc-ne-byoi-builder) (Equinix Network Edge BYOI) and works on any k3s with Traefik.
 
-PDF version of this page (Low Level Design): [`docs/DAI-Hub-LLD.pdf`](docs/DAI-Hub-LLD.pdf).
+PDF version of this page (Low Level Design): [`docs/DAI-Hub-LLD.pdf`](docs/DAI-Hub-LLD.pdf), rebuilt by the `lld-pdf` GitHub workflow when this page changes.
 
 | Section | Topic |
 |---|---|
