@@ -16,7 +16,7 @@ AI gateway stack for a single k3s node or a two or three node k3s cluster, as **
 | 3.1 | [Image](#31-image) |
 | 3.2 | [Day 0 templates](#32-day-0-templates) |
 | 3.3 | [Day 0 parameters](#33-day-0-parameters) |
-| **4** | **[Deployment modes](#4-deployment-modes)**: single node or cluster |
+| 3.4 | [Single node or cluster](#34-single-node-or-cluster) |
 
 ## 1. Quick start
 
@@ -76,7 +76,35 @@ Only LiteLLM (with the chat page and Langfuse) is exposed, on 80/443 through Tra
 
 ### 2.1 Control plane
 
-#### 2.1.1 Cluster elements
+#### 2.1.1 Cluster: exposure and redundancy
+
+Two paths enter the cluster. Each has its own mechanism.
+
+| | Internal exposure (the API) | External exposure (web) |
+|---|---|---|
+| Who uses it | joining nodes, `kubectl` | users, clients |
+| Address | shared API address `10.250.0.10` | DNS names, one A record per node |
+| Mechanism | kube-vip moves the address to a live server | Traefik runs on every node with the same certificate |
+| Certificate | the address is in the API certificate (`tls-san`) | cert-manager, Secret `dai-tls` |
+| When a node fails | the address moves, if etcd still has a majority | the other node still answers; DNS keeps listing the failed node |
+| Needs | 3 servers for a real failover | 2 nodes |
+
+```mermaid
+flowchart TB
+  subgraph EXT["external"]
+    U["user"] -- "svc-dai... A records" --> T1["Traefik node 1"]
+    U -.-> T2["Traefik node 2"]
+  end
+  subgraph INT["internal"]
+    J["node or kubectl"] --> VIP(["API address<br/>kube-vip"])
+    VIP --> A1["API node 1"]
+    VIP -.-> A2["API node 2"]
+  end
+  T1 --> SVC["stack services<br/>(volumes: section 2.4)"]
+  T2 --> SVC
+```
+
+#### 2.1.2 Cluster elements
 
 Two or three control-plane nodes (`K3S_ROLE=server`, embedded etcd) on one private Layer 2 network. The [quick start](#1-quick-start) creates one. A single node runs the same k3s on its own.
 
@@ -106,7 +134,7 @@ flowchart LR
 
 How it works: the API, kubelet and etcd listen on the private address only. kube-vip elects one server (through the API) to hold the shared address; a DNAT rule forwards it to that node's own API. Joining nodes use it as `K3S_SERVER_URL`, so they join whichever server is up.
 
-#### 2.1.2 Private network
+#### 2.1.3 Private network
 
 Private path (ADVANCED only): by default each node also configures `ens4` with a private address in `10.250.0.0/16`, used as the k3s `node-ip` and `flannel-iface`. The cluster mode is built on it.
 
@@ -116,7 +144,7 @@ Private path (ADVANCED only): by default each node also configures `ens4` with a
 | `ens4` | interface2 | cluster traffic, one subnet for all nodes |
 | `ens5`, `ens6` | interface3, interface4 | reserved for the encryptor (master to slave, KME to KME), not configured here |
 
-#### 2.1.3 What listens where
+#### 2.1.4 What listens where
 
 | What | How | Listens on |
 |---|---|---|
@@ -127,34 +155,6 @@ Private path (ADVANCED only): by default each node also configures `ens4` with a
 | Shared API address | [`scripts/api-vip.sh`](scripts/api-vip.sh), downloaded by Day 0 once k3s is Ready: kube-vip (static pod, ARP) holds `K3S_API_VIP` on `ens4`, and `k3s-api-vip.service` forwards it to the node's own API. The address is in the API certificate (`tls-san`) | `10.250.0.10` on one node at a time |
 | flannel VXLAN (UDP 8472) | cannot be restricted in the k3s config | every interface: keep it closed in the Equinix ACL |
 | Web (80, 443) | ServiceLB | each node's public address |
-
-#### 2.1.4 Cluster: exposure and redundancy
-
-Two paths enter the cluster. Each has its own mechanism.
-
-| | Internal exposure (the API) | External exposure (web) |
-|---|---|---|
-| Who uses it | joining nodes, `kubectl` | users, clients |
-| Address | shared API address `10.250.0.10` | DNS names, one A record per node |
-| Mechanism | kube-vip moves the address to a live server | Traefik runs on every node with the same certificate |
-| Certificate | the address is in the API certificate (`tls-san`) | cert-manager, Secret `dai-tls` |
-| When a node fails | the address moves, if etcd still has a majority | the other node still answers; DNS keeps listing the failed node |
-| Needs | 3 servers for a real failover | 2 nodes |
-
-```mermaid
-flowchart TB
-  subgraph EXT["external"]
-    U["user"] -- "svc-dai... A records" --> T1["Traefik node 1"]
-    U -.-> T2["Traefik node 2"]
-  end
-  subgraph INT["internal"]
-    J["node or kubectl"] --> VIP(["API address<br/>kube-vip"])
-    VIP --> A1["API node 1"]
-    VIP -.-> A2["API node 2"]
-  end
-  T1 --> SVC["stack services<br/>(volumes: section 2.4)"]
-  T2 --> SVC
-```
 
 #### 2.1.5 When a node fails
 
@@ -452,13 +452,13 @@ Legend: **yes** = required, **no** = optional, **-** = not used. Default = what 
 | `K3S_API_VIP` | - | no | `10.250.0.10` | `10.250.0.10` | Address shared by the control-plane nodes on the private network, held by one of them at a time (kube-vip). Used as `K3S_SERVER_URL` by joining nodes. Only with the private path on; `none` turns it off. Must be unused on the `ens4` network. |
 | `ADMIN_PASSWORD` | no | no | generated | `ChangeMe-2026` | Password of the shared admin account. |
 
-## 4. Deployment modes
+### 3.4 Single node or cluster
 
 | | Single node | Cluster (2 or 3 servers) |
 |---|---|---|
 | Day 0 template | BASIC | ADVANCED |
 | `K3S_ROLE` | `single` | `server` |
-| Private network | none | Fabric Network on `ens4` ([section 2.1.2](#212-private-network)) |
+| Private network | none | Fabric Network on `ens4` ([section 2.1.3](#213-private-network)) |
 | API address | the node | shared address `10.250.0.10` (kube-vip) |
 | Web names | `FQDN` | `FQDN` is shared by all nodes; `NODE_FQDNS` adds one name per node |
 | Stack file | `ai-gateway.yaml` | `ai-gateway-cluster.yaml` |
