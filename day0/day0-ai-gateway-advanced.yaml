@@ -130,10 +130,6 @@ write_files:
       [ "${K3S_ROLE:-}" != server ] || ( fetch longhorn.yaml longhorn.yaml ) || echo "longhorn.yaml not installed (non-fatal)"
       # Cluster DNS: two copies, so losing a node does not stop name resolution
       [ "${K3S_ROLE:-}" != server ] || $K -n kube-system scale deploy coredns --replicas=2 || echo "CoreDNS stays at one copy (non-fatal)"
-      # Login banner (best effort: never stops the install)
-      curl -fsSL --retry 3 -H "Accept: application/vnd.github.raw" \
-        "https://api.github.com/repos/equinix-svc/svc-helm-daihub/contents/scripts/motd.sh" -o /etc/profile.d/dai-hub-motd.sh \
-        && chmod 0644 /etc/profile.d/dai-hub-motd.sh && echo "login banner installed" || echo "login banner not installed (non-fatal)"
 
       # Public name with a signed certificate (Let's Encrypt through Traefik): only when FQDN is given
       if [ -n "${FQDN:-}" ]; then
@@ -332,6 +328,13 @@ write_files:
         ADMIN_EMAIL="$ADMIN_EMAIL" ADMIN_PASSWORD="$ADMIN_PASSWORD" FQDN="$FQDN" NODE_FQDNS="${NODE_FQDNS:-}" K3S_ROLE="$ROLE" \
         REGISTRY_USER="$REGISTRY_USER" REGISTRY_TOKEN="$REGISTRY_TOKEN" /usr/local/bin/day0-ai-stack.sh \
           || echo "AI gateway install failed: see this log"
+      fi
+
+      # Login banner on every single or server node (best effort: never stops the install)
+      if [ "$UNIT" = k3s ]; then
+        curl -fsSL --retry 3 -H "Accept: application/vnd.github.raw" \
+          "https://api.github.com/repos/equinix-svc/svc-helm-daihub/contents/scripts/motd.sh" -o /etc/profile.d/dai-hub-motd.sh \
+          && chmod 0644 /etc/profile.d/dai-hub-motd.sh && echo "login banner installed" || echo "login banner not installed (non-fatal)"
       fi
 
       # secrets must not linger in the clear after the unit has consumed them

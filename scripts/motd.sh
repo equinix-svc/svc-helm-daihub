@@ -1,5 +1,5 @@
-# DAI Hub login banner. Day 0 installs this file as /etc/profile.d/dai-hub-motd.sh; it is shown on interactive logins only
-# (not for scp, "ssh host command" or VS Code Remote-SSH). It never prints a secret. MOTD_FORCE=1 shows it anywhere (testing).
+# DAI Hub login banner. Day 0 installs this file as /etc/profile.d/dai-hub-motd.sh on single and server nodes.
+# It is shown on interactive logins only (not for scp, "ssh host command" or VS Code Remote-SSH). It never prints a secret. MOTD_FORCE=1 shows it anywhere (testing).
 [ -n "${BASH_VERSION:-}" ] || return 0 2>/dev/null
 if [ -z "${MOTD_FORCE:-}" ]; then
   case $- in *i*) ;; *) return 0 2>/dev/null ;; esac
@@ -94,31 +94,39 @@ _daihub_motd() {
       fi
       printf '    The certificates are requested automatically within a minute of the records resolving.\n\n' ;;
   esac
-  printf '  %sWEB INTERFACES%s\n' "$B" "$N"
-  printf '  %-15s %-35s %s\n' "Chat page"      "$base/chat/"               "login: the admin account"
-  printf '  %-15s %-35s %s\n' "LiteLLM admin"  "$base/ui/"                 "login: the admin account"
-  printf '  %-15s %-35s %s\n' "LiteLLM API"    "$base/"                    "Authorization: Bearer <key>"
-  if [ -n "$fqdn" ]; then
-    printf '  %-15s %-35s %s\n' "Langfuse"     "https://langfuse.$fqdn"    "login: the admin account"
-    printf '  %-15s %-35s %s\n' "Qdrant"       "http://localhost:6333/dashboard" "SSH tunnel (not exposed)"
-    printf '  %-15s %-35s %s\n' "SeaweedFS"    "http://localhost:8888"     "SSH tunnel (RAG documents)"
-    printf '\n  Tunnel for Qdrant or SeaweedFS, from your laptop (change the service and port):\n'
+  # a node that joined a cluster: the stack runs, but the name and credential files are on the node that installed it
+  local joined=""
+  [ ! -e /etc/ai-gateway/credentials.env ] && [ "${total:-0}" -gt 0 ] && [ "$(grep -c . <<<"$nodes")" -gt 1 ] && joined=1
+  if [ -n "$joined" ]; then
+    printf '  Web addresses and logins: see node 1, the first node of the cluster.\n\n'
   else
-    printf '  %-15s %-35s %s\n' "Langfuse"     "http://localhost:3000"     "SSH tunnel (below)"
-    printf '  %-15s %-35s %s\n' "Qdrant"       "http://localhost:6333/dashboard" "SSH tunnel"
-    printf '  %-15s %-35s %s\n' "SeaweedFS"    "http://localhost:8888"     "SSH tunnel (RAG documents)"
-    printf '\n  Tunnel, from your laptop (change the service and port per interface):\n'
+    printf '  %sWEB INTERFACES%s\n' "$B" "$N"
+    printf '  %-15s %-35s %s\n' "Chat page"      "$base/chat/"               "login: the admin account"
+    printf '  %-15s %-35s %s\n' "LiteLLM admin"  "$base/ui/"                 "login: the admin account"
+    printf '  %-15s %-35s %s\n' "LiteLLM API"    "$base/"                    "Authorization: Bearer <key>"
+    if [ -n "$fqdn" ]; then
+      printf '  %-15s %-35s %s\n' "Langfuse"     "https://langfuse.$fqdn"    "login: the admin account"
+      printf '  %-15s %-35s %s\n' "Qdrant"       "http://localhost:6333/dashboard" "SSH tunnel (not exposed)"
+      printf '  %-15s %-35s %s\n' "SeaweedFS"    "http://localhost:8888"     "SSH tunnel (RAG documents)"
+      printf '\n  Tunnel for Qdrant or SeaweedFS, from your laptop (change the service and port):\n'
+    else
+      printf '  %-15s %-35s %s\n' "Langfuse"     "http://localhost:3000"     "SSH tunnel (below)"
+      printf '  %-15s %-35s %s\n' "Qdrant"       "http://localhost:6333/dashboard" "SSH tunnel"
+      printf '  %-15s %-35s %s\n' "SeaweedFS"    "http://localhost:8888"     "SSH tunnel (RAG documents)"
+      printf '\n  Tunnel, from your laptop (change the service and port per interface):\n'
+    fi
+    if [ -n "$fqdn" ]; then
+      printf '    ssh -L 6333:localhost:6333 %s@%s \\\n' "${USER:-<user>}" "$ip"
+      printf '        "sudo k3s kubectl -n ai-gateway port-forward svc/qdrant 6333"\n\n'
+    else
+      printf '    ssh -L 3000:localhost:3000 %s@%s \\\n' "${USER:-<user>}" "$ip"
+      printf '        "sudo k3s kubectl -n ai-gateway port-forward svc/langfuse-web 3000"\n\n'
+    fi
+    printf '  %-15s sudo cat /etc/ai-gateway/credentials.env  (ADMIN_EMAIL / ADMIN_PASSWORD)\n\n' "Credentials"
   fi
-  if [ -n "$fqdn" ]; then
-    printf '    ssh -L 6333:localhost:6333 %s@%s \\\n' "${USER:-<user>}" "$ip"
-    printf '        "sudo k3s kubectl -n ai-gateway port-forward svc/qdrant 6333"\n\n'
-  else
-    printf '    ssh -L 3000:localhost:3000 %s@%s \\\n' "${USER:-<user>}" "$ip"
-    printf '        "sudo k3s kubectl -n ai-gateway port-forward svc/langfuse-web 3000"\n\n'
-  fi
-  printf '  %-15s sudo cat /etc/ai-gateway/credentials.env  (ADMIN_EMAIL / ADMIN_PASSWORD)\n\n' "Credentials"
   printf '  %sTIPS%s\n' "$B" "$N"
-  if [ -n "$fqdn" ]; then printf '   • The certificate is signed (Let'"'"'s Encrypt) on %s.\n' "$fqdn"
+  if [ -n "$joined" ]; then :
+  elif [ -n "$fqdn" ]; then printf '   • The certificate is signed (Let'"'"'s Encrypt) on %s.\n' "$fqdn"
   else printf '   • The browser warns about the certificate: it is Traefik'"'"'s default, accept it.\n'; fi
   printf '   • Pods:      sudo k3s kubectl -n ai-gateway get pods\n'
   printf '   • Logs:      sudo k3s kubectl -n ai-gateway logs deploy/ai-litellm --tail=30\n'
