@@ -8,7 +8,7 @@ AI gateway stack for a single k3s node or a two or three node k3s cluster, as **
 |---|---|
 | **1** | **[Quick start](#1-quick-start)** |
 | **2** | **[Components](#2-components)** by layer |
-| 2.1 | [Control plane](#21-control-plane): k3s, private network, listening addresses |
+| 2.1 | [Control plane](#21-control-plane): k3s, private network, listening addresses, exposure and redundancy |
 | 2.2 | [Web exposure](#22-web-exposure): DNS, certificates, web interfaces |
 | 2.3 | [Services](#23-services): request flow, secrets, chat page, service copies |
 | 2.4 | [Databases and storage](#24-databases-and-storage): volumes and replication |
@@ -16,9 +16,7 @@ AI gateway stack for a single k3s node or a two or three node k3s cluster, as **
 | 3.1 | [Image](#31-image) |
 | 3.2 | [Day 0 templates](#32-day-0-templates) |
 | 3.3 | [Day 0 parameters](#33-day-0-parameters) |
-| **4** | **[Deployment modes](#4-deployment-modes)** |
-| 4.1 | [Single node or cluster](#41-single-node-or-cluster) |
-| 4.2 | [Cluster: exposure and redundancy](#42-cluster-exposure-and-redundancy) |
+| **4** | **[Deployment modes](#4-deployment-modes)**: single node or cluster |
 
 ## 1. Quick start
 
@@ -129,6 +127,44 @@ Private path (ADVANCED only): by default each node also configures `ens4` with a
 | Shared API address | [`scripts/api-vip.sh`](scripts/api-vip.sh), downloaded by Day 0 once k3s is Ready: kube-vip (static pod, ARP) holds `K3S_API_VIP` on `ens4`, and `k3s-api-vip.service` forwards it to the node's own API. The address is in the API certificate (`tls-san`) | `10.250.0.10` on one node at a time |
 | flannel VXLAN (UDP 8472) | cannot be restricted in the k3s config | every interface: keep it closed in the Equinix ACL |
 | Web (80, 443) | ServiceLB | each node's public address |
+
+#### 2.1.4 Cluster: exposure and redundancy
+
+Two paths enter the cluster. Each has its own mechanism.
+
+| | Internal exposure (the API) | External exposure (web) |
+|---|---|---|
+| Who uses it | joining nodes, `kubectl` | users, clients |
+| Address | shared API address `10.250.0.10` | DNS names, one A record per node |
+| Mechanism | kube-vip moves the address to a live server | Traefik runs on every node with the same certificate |
+| Certificate | the address is in the API certificate (`tls-san`) | cert-manager, Secret `dai-tls` |
+| When a node fails | the address moves, if etcd still has a majority | the other node still answers; DNS keeps listing the failed node |
+| Needs | 3 servers for a real failover | 2 nodes |
+
+```mermaid
+flowchart TB
+  subgraph EXT["external"]
+    U["user"] -- "svc-dai... A records" --> T1["Traefik node 1"]
+    U -.-> T2["Traefik node 2"]
+  end
+  subgraph INT["internal"]
+    J["node or kubectl"] --> VIP(["API address<br/>kube-vip"])
+    VIP --> A1["API node 1"]
+    VIP -.-> A2["API node 2"]
+  end
+  T1 --> SVC["stack services<br/>(volumes: section 2.4)"]
+  T2 --> SVC
+```
+
+#### 2.1.5 When a node fails
+
+| Servers up | etcd majority | API | API address |
+|---|---|---|---|
+| 3 of 3 | yes | works | on one node |
+| 2 of 3 | yes | works | moves to a live node (not tested yet) |
+| 1 of 3, or 1 of 2 | no | stops; running pods keep serving | cannot move: kube-vip needs the API to choose a holder |
+
+A two-node cluster has no spare: any failure is the last row. Web exposure keeps answering on the live node, with the pods that run there.
 
 ### 2.2 Web exposure
 
@@ -418,8 +454,6 @@ Legend: **yes** = required, **no** = optional, **-** = not used. Default = what 
 
 ## 4. Deployment modes
 
-### 4.1 Single node or cluster
-
 | | Single node | Cluster (2 or 3 servers) |
 |---|---|---|
 | Day 0 template | BASIC | ADVANCED |
@@ -431,41 +465,3 @@ Legend: **yes** = required, **no** = optional, **-** = not used. Default = what 
 | Service copies | one of each | two of the gateway, guardrails, Langfuse and cluster DNS; one of each database ([section 2.3.4](#234-service-copies)) |
 | Volumes | `local-path` (one copy on the node) | `longhorn`, the default class: two copies on two nodes ([section 2.4](#24-databases-and-storage)) |
 | Survives a node loss | no | web exposure and duplicated services yes; API only with 3 nodes; a database restarts on another node with its Longhorn copy |
-
-### 4.2 Cluster: exposure and redundancy
-
-Two paths enter the cluster. Each has its own mechanism.
-
-| | Internal exposure (the API) | External exposure (web) |
-|---|---|---|
-| Who uses it | joining nodes, `kubectl` | users, clients |
-| Address | shared API address `10.250.0.10` | DNS names, one A record per node |
-| Mechanism | kube-vip moves the address to a live server | Traefik runs on every node with the same certificate |
-| Certificate | the address is in the API certificate (`tls-san`) | cert-manager, Secret `dai-tls` |
-| When a node fails | the address moves, if etcd still has a majority | the other node still answers; DNS keeps listing the failed node |
-| Needs | 3 servers for a real failover | 2 nodes |
-
-```mermaid
-flowchart TB
-  subgraph EXT["external"]
-    U["user"] -- "svc-dai... A records" --> T1["Traefik node 1"]
-    U -.-> T2["Traefik node 2"]
-  end
-  subgraph INT["internal"]
-    J["node or kubectl"] --> VIP(["API address<br/>kube-vip"])
-    VIP --> A1["API node 1"]
-    VIP -.-> A2["API node 2"]
-  end
-  T1 --> SVC["stack services<br/>(volumes: section 2.4)"]
-  T2 --> SVC
-```
-
-#### 4.2.1 When a node fails
-
-| Servers up | etcd majority | API | API address |
-|---|---|---|---|
-| 3 of 3 | yes | works | on one node |
-| 2 of 3 | yes | works | moves to a live node (not tested yet) |
-| 1 of 3, or 1 of 2 | no | stops; running pods keep serving | cannot move: kube-vip needs the API to choose a holder |
-
-A two-node cluster has no spare: any failure is the last row. Web exposure keeps answering on the live node, with the pods that run there.
