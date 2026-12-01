@@ -104,7 +104,17 @@ flowchart TB
   T2 --> SVC
 ```
 
-#### 2.1.2 Cluster elements
+#### 2.1.2 When a node fails
+
+| Servers up | etcd majority | API | API address |
+|---|---|---|---|
+| 3 of 3 | yes | works | on one node |
+| 2 of 3 | yes | works | moves to a live node (not tested yet) |
+| 1 of 3, or 1 of 2 | no | stops; running pods keep serving | cannot move: kube-vip needs the API to choose a holder |
+
+A two-node cluster has no spare: any failure is the last row. Web exposure keeps answering on the live node, with the pods that run there.
+
+#### 2.1.3 Cluster elements
 
 Two or three control-plane nodes (`K3S_ROLE=server`, embedded etcd) on one private Layer 2 network. The [quick start](#1-quick-start) creates one. A single node runs the same k3s on its own.
 
@@ -134,7 +144,7 @@ flowchart LR
 
 How it works: the API, kubelet and etcd listen on the private address only. kube-vip elects one server (through the API) to hold the shared address; a DNAT rule forwards it to that node's own API. Joining nodes use it as `K3S_SERVER_URL`, so they join whichever server is up.
 
-#### 2.1.3 Private network
+#### 2.1.4 Private network
 
 Private path (ADVANCED only): by default each node also configures `ens4` with a private address in `10.250.0.0/16`, used as the k3s `node-ip` and `flannel-iface`. The cluster mode is built on it.
 
@@ -144,7 +154,7 @@ Private path (ADVANCED only): by default each node also configures `ens4` with a
 | `ens4` | interface2 | cluster traffic, one subnet for all nodes |
 | `ens5`, `ens6` | interface3, interface4 | reserved for the encryptor (master to slave, KME to KME), not configured here |
 
-#### 2.1.4 What listens where
+#### 2.1.5 What listens where
 
 | What | How | Listens on |
 |---|---|---|
@@ -155,16 +165,6 @@ Private path (ADVANCED only): by default each node also configures `ens4` with a
 | Shared API address | [`scripts/api-vip.sh`](scripts/api-vip.sh), downloaded by Day 0 once k3s is Ready: kube-vip (static pod, ARP) holds `K3S_API_VIP` on `ens4`, and `k3s-api-vip.service` forwards it to the node's own API. The address is in the API certificate (`tls-san`) | `10.250.0.10` on one node at a time |
 | flannel VXLAN (UDP 8472) | cannot be restricted in the k3s config | every interface: keep it closed in the Equinix ACL |
 | Web (80, 443) | ServiceLB | each node's public address |
-
-#### 2.1.5 When a node fails
-
-| Servers up | etcd majority | API | API address |
-|---|---|---|---|
-| 3 of 3 | yes | works | on one node |
-| 2 of 3 | yes | works | moves to a live node (not tested yet) |
-| 1 of 3, or 1 of 2 | no | stops; running pods keep serving | cannot move: kube-vip needs the API to choose a holder |
-
-A two-node cluster has no spare: any failure is the last row. Web exposure keeps answering on the live node, with the pods that run there.
 
 ### 2.2 Web exposure
 
@@ -458,7 +458,7 @@ Legend: **yes** = required, **no** = optional, **-** = not used. Default = what 
 |---|---|---|
 | Day 0 template | BASIC | ADVANCED |
 | `K3S_ROLE` | `single` | `server` |
-| Private network | none | Fabric Network on `ens4` ([section 2.1.3](#213-private-network)) |
+| Private network | none | Fabric Network on `ens4` ([section 2.1.4](#214-private-network)) |
 | API address | the node | shared address `10.250.0.10` (kube-vip) |
 | Web names | `FQDN` | `FQDN` is shared by all nodes; `NODE_FQDNS` adds one name per node |
 | Stack file | `ai-gateway.yaml` | `ai-gateway-cluster.yaml` |
