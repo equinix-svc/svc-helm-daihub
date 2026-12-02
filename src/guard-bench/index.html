@@ -142,11 +142,13 @@
     <div id="charts">
       <div class="cc"><div class="hd"><h3 title="How many requests each guardrail answered every second (all copies together). A curve that stops rising while users go up has reached its capacity.">Requests per second</h3></div><div class="cv"><canvas id="c_rps"></canvas></div><div class="legend" id="lg_rps"></div><div class="tip"></div></div>
       <div class="cc"><div class="hd"><h3 title="p95: 95% of the requests were faster than this value and 1 in 20 was slower. Compare it with the first stage, when nothing waits: a p95 that keeps growing while requests per second stays flat means requests are queueing.">Latency p95 (ms)</h3></div><div class="cv"><canvas id="c_p95"></canvas></div><div class="legend" id="lg_p95"></div><div class="tip"></div></div>
-      <div class="cc"><div class="hd"><h3 title="CPU used on each node, in percent of the node (all the pods on it, not only the guardrails). The red line is the stop limit of the Safety card.">CPU per node (%)</h3></div><div class="cv"><canvas id="c_node"></canvas></div><div class="legend" id="lg_node"></div><div class="tip"></div></div>
-      <div class="cc"><div class="hd"><h3 title="CPU used by each guardrail pod, in cores (1 core = one fully busy CPU), from the Kubernetes metrics API (refreshed about every 15 s). The node of each pod is in the name. The dashed line is the total CPU of one node: a pod cannot go above it. Two curves of one colour are the two copies of a guardrail: if one is much higher, the load is not shared evenly.">CPU per guardrail pod</h3></div><div class="cv"><canvas id="c_cpu"></canvas></div><div class="legend" id="lg_cpu"></div><div class="tip"></div></div>
+      <div class="cc"><div class="hd"><h3 title="CPU used on each node, in percent of the node (all the pods on it, not only the guardrails). The red line is the limit of the Safety card. The run stops only when every node running a tested guardrail is above it.">CPU per node (%)</h3></div><div class="cv"><canvas id="c_node"></canvas></div><div class="legend" id="lg_node"></div><div class="tip"></div></div>
+      <div class="cc"><div class="hd"><h3 title="CPU used by each guardrail pod, in cores (1 core = one fully busy CPU), from the Kubernetes metrics API (refreshed about every 15 s). The node of each pod is in the name. The dashed line is the total CPU of one node: a pod cannot go above it. Each curve is one pod; the colour family shows the guardrail. If the copies of a guardrail are far apart, the load is not shared evenly.">CPU per guardrail pod</h3></div><div class="cv"><canvas id="c_cpu"></canvas></div><div class="legend" id="lg_cpu"></div><div class="tip"></div></div>
     </div>
     <h3 class="sec">Ramp results</h3>
     <div class="table" id="tbl"><div class="empty">No run yet.</div></div>
+    <h3 class="sec" id="srvh" hidden>Requests per pod</h3>
+    <div class="table" id="srv" hidden></div>
   </main>
   <aside class="right" id="rightpanel" hidden>
     <div class="card first" id="verdictCard"><h2>Reading the result</h2><div id="verdict"></div></div>
@@ -324,6 +326,8 @@ function legend(id, items) {
   });
 }
 
+const POD_COLORS = { analyzer: ["#8fe6ff", "#3d8fd1", "#c5f3ff"], anonymizer: ["#3fc380", "#b5e853", "#1f8a5b"], guard: ["#f7941d", "#ff5d73", "#ffd23f"] };
+const podColor = (el, k) => { const l = POD_COLORS[el]; return l ? l[(k - 1) % l.length] : col(el); };
 const NODE_COLORS = ["#b794f4", "#ffd166", "#4dd0c4", "#ff8fa3", "#9aa5b1"];
 const nodeShort = n => { const h = (n || "?").replace(/\..*$/, ""), m = h.match(/(\d+)$/); return m ? "node " + (+m[1]) : h; };
 const podLabel = (m, k) => `${SHORT[m.el] || m.el} - ${nodeShort(m.node)}/pod ${k}`;
@@ -350,7 +354,7 @@ function paintAll() {
   const cpuS = (D && D.cpu) || [], podNames = podList(cpuS.flatMap(c => Object.entries(c.pods || {})));
   const seen = {};
   const sc = podNames.length ? podNames.map(([name, m]) => { const k = seen[m.el] = (seen[m.el] || 0) + 1;
-      return { id: "pod_" + name, label: podLabel(m, k), color: col(m.el), dash: k % 2 === 0, pts: cpuS.filter(c => c.pods && c.pods[name]).map(c => [c.t, c.pods[name].cpu]) }; })
+      return { id: "pod_" + name, label: podLabel(m, k), color: podColor(m.el, k), pts: cpuS.filter(c => c.pods && c.pods[name]).map(c => [c.t, c.pods[name].cpu]) }; })
     : cfg.elements.map(e => ({ id: "cpu_" + e.id, label: e.label, color: col(e.id), pts: cpuS.map(c => [c.t, c.elements[e.id].cpu]) }));
   const allocCores = Math.max(0, ...cpuS.flatMap(c => Object.values(c.nodes || {}).map(n => n.alloc || (n.pct > 5 ? Math.round(n.cpu * 100 / n.pct) : 0))));
   const nodeNames = [...new Set(cpuS.flatMap(c => Object.keys(c.nodes || {})))].sort();
@@ -363,9 +367,10 @@ function paintAll() {
   chart($("c_rps"), sr, { xmax, steps: uniq, stage, unit: "req/s", fmt: v => v + " req/s" });
   chart($("c_p95"), sp, { xmax, steps: uniq, stage, unit: "ms", fmt: v => Math.round(v) + " ms" });
   chart($("c_cpu"), sc, { xmax, steps: uniq, stage, unit: "cpu", ymax: allocCores || 0, limit: allocCores, limitLabel: allocCores ? allocCores + " cpu: max per node" : "", fmt: v => v.toFixed(2) + " cores" });
-  chart($("c_node"), sn, { xmax, steps: uniq, stage, unit: "%", ymax: 100, limit: D && D.params ? D.params.cpu_stop_pct : 0, limitLabel: D && D.params ? "stop limit " + D.params.cpu_stop_pct + " %" : "", fmt: v => v.toFixed(1) + " %" });
+  chart($("c_node"), sn, { xmax, steps: uniq, stage, unit: "%", ymax: 100, limit: D && D.params ? D.params.cpu_stop_pct : 0, limitLabel: D && D.params ? "limit " + D.params.cpu_stop_pct + " %" : "", fmt: v => v.toFixed(1) + " %" });
   paintTotals();
   paintTable(tl, running);
+  paintServed();
   verdict(tl, running);
 }
 
@@ -380,6 +385,28 @@ function paintTotals() {
 }
 
 // one line per ramp stage
+// requests answered by each pod, from the X-Served-By header (LLM Guard only: the Presidio images do not name the pod)
+function paintServed() {
+  const steps = (D && D.steps) || [], has = steps.some(s => s.served && Object.keys(s.served).length);
+  $("srvh").hidden = $("srv").hidden = !has;
+  if (!has) return;
+  const meta = {};
+  steps.forEach(s => Object.entries(s.pods || {}).forEach(([k, v]) => { meta[k] = v; }));
+  const names = [...new Set(steps.flatMap(s => Object.values(s.served || {}).flatMap(o => Object.keys(o))))];
+  const all = podList(Object.entries(meta)), rank = {}, seen = {};
+  all.forEach(([k, m]) => { rank[k] = seen[m.el] = (seen[m.el] || 0) + 1; });
+  const cols = all.filter(([k, m]) => names.includes(k) || names.some(n => meta[n] && meta[n].el === m.el));
+  const head = cols.map(([k, m]) => `<th title="${esc(k)}"><i style="background:${podColor(m.el, rank[k])}"></i>${esc(podLabel(m, rank[k]))}</th>`).join("");
+  const rows = steps.map(s => {
+    const tot = {}; Object.values(s.served || {}).forEach(o => Object.entries(o).forEach(([k, n]) => { tot[k] = (tot[k] || 0) + n; }));
+    const sum = Object.values(tot).reduce((a, b) => a + b, 0);
+    const cells = cols.map(([k], i) => { const n = tot[k] || 0, p = sum ? Math.round(100 * n / sum) : 0;
+      return `<td class="${i === 0 ? "l " : ""}${sum && !n ? "hot" : ""}">${n.toLocaleString()} <span style="color:#8a8d93">(${p} %)</span></td>`; }).join("");
+    return `<tr><td>${s.n} of ${D.params.steps}</td><td>${s.workers}</td>${cells}</tr>`;
+  }).join("");
+  $("srv").innerHTML = `<table><thead><tr><th></th><th></th><th class="g" colspan="${cols.length}">Requests answered by each LLM Guard copy</th></tr><tr><th>Stage</th><th>Users</th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+}
+
 function paintTable(tl, running) {
   const box = $("tbl");
   if (!D || (!(D.steps || []).length && !(running && D.step_now))) { box.innerHTML = '<div class="empty">' + (running ? "The first stage is running." : "No run yet.") + "</div>"; return; }
@@ -390,7 +417,9 @@ function paintTable(tl, running) {
   const cpuCols = pods.length ? pods.length : els.length, nodeCols = nodes.length || 1;
   const head1 = `<tr><th></th><th></th><th class="g" colspan="${n}">Requests per second</th><th class="g" colspan="${n}">Latency p95 (ms)</th><th class="g" colspan="${cpuCols}">CPU per pod (cores)</th><th class="g" colspan="${nodeCols}">CPU per node (%)</th></tr>`;
   const dots = list => list.map(x => `<th title="${esc(x.label)}"><i style="background:${col(x.id)}"></i>${esc(TH[x.id] || x.label)}</th>`).join("");
-  const podHead = pods.map(([k, m]) => `<th title="${esc(k)}"><i style="background:${col(m.el)}"></i>${esc(TH[m.el] || m.el)}<br><span style="color:#8a8d93;font-weight:400">${esc(nodeShort(m.node))}</span></th>`).join("");
+  const seenT = {}, rankT = {};
+  pods.forEach(([k, m]) => { rankT[k] = seenT[m.el] = (seenT[m.el] || 0) + 1; });
+  const podHead = pods.map(([k, m]) => `<th title="${esc(k)}"><i style="background:${podColor(m.el, rankT[k])}"></i>${esc(TH[m.el] || m.el)}<br><span style="color:#8a8d93;font-weight:400">${esc(nodeShort(m.node))}</span></th>`).join("");
   const nodeHead = nodes.length ? nodes.map(nm => `<th>${esc(nodeShort(nm))}</th>`).join("") : "<th>Busiest node</th>";
   const head2 = `<tr><th>Stage</th><th>Users</th>${dots(tl)}${dots(tl)}${pods.length ? podHead : dots(els)}${nodeHead}</tr>`;
   const lim = D.params.cpu_stop_pct;
@@ -444,6 +473,11 @@ function verdict(tl, running) {
     const hi = v.reduce((a, b) => b[1] > a[1] ? b : a), lo = v.reduce((a, b) => b[1] < a[1] ? b : a);
     if (hi[1] >= 0.3 && hi[1] > 1.6 * Math.max(lo[1], 0.05)) notes.push(`${e.label}: the load is uneven in the last stage (${nodeShort(lastS.pods[hi[0]].node)}: ${hi[1].toFixed(2)} cores, ${nodeShort(lastS.pods[lo[0]].node)}: ${lo[1].toFixed(2)} cores). Requests stay on the copy they first reached, so a few users share badly.`);
   });
+  { const sv = lastS.served || {}, tot = {};
+    Object.values(sv).forEach(o => Object.entries(o).forEach(([k, n]) => { tot[k] = (tot[k] || 0) + n; }));
+    const sum = Object.values(tot).reduce((a, b) => a + b, 0);
+    const all = podList(Object.entries(lastS.pods || {})).filter(([k, m]) => m.el === "guard"), idle = all.filter(([k]) => !tot[k]);
+    if (sum && idle.length && idle.length < all.length) notes.push(`${idle.map(([k, m]) => podLabel(m, all.findIndex(a => a[0] === k) + 1)).join(", ")} answered no request in the last stage, while the other copies did. A connection stays on the copy it first reached.`); }
   const node = Math.max(0, ...D.steps.map(s => s.node_pct || 0));
   if (node) notes.push(`Highest node CPU: ${node} % (limit ${D.params.cpu_stop_pct} %).`);
   box.innerHTML = rows.join("") + notes.map(n => `<div class="detail note">${esc(n)}</div>`).join("");

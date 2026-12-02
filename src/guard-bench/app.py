@@ -185,6 +185,7 @@ class Run:
         self.buckets = {t[0]: {} for t in TARGETS}      # second -> [latencies], errors
         self.errors = {t[0]: {} for t in TARGETS}
         self.step_lat = {t[0]: [] for t in TARGETS}
+        self.step_pods = {t[0]: {} for t in TARGETS}        # requests answered per pod in the current stage (only for services that name the pod)
         self.totals = {t[0]: [0, 0] for t in TARGETS}   # ok, failed
         self.allocatable = {}
         self.current = {t[0]: 0 for t in TARGETS}       # workers wanted now
@@ -212,7 +213,7 @@ class Run:
                 time.sleep(0.05)
                 continue
             body = json.dumps(rng.choice(pool)).encode()
-            start, ok = time.perf_counter(), False
+            start, ok, who = time.perf_counter(), False, None
             for attempt in (1, 2):
                 reused = conn is not None
                 try:
@@ -222,6 +223,7 @@ class Run:
                     resp = conn.getresponse()
                     resp.read()
                     ok = resp.status == 200
+                    who = resp.getheader("X-Served-By")
                     break
                 except Exception:
                     try:
@@ -238,6 +240,8 @@ class Run:
                 if ok:
                     b.append(ms)
                     self.step_lat[tid].append(ms)
+                    if who:
+                        self.step_pods[tid][who] = self.step_pods[tid].get(who, 0) + 1
                     self.totals[tid][0] += 1
                 else:
                     self.errors[tid][sec] = self.errors[tid].get(sec, 0) + 1
@@ -317,6 +321,9 @@ class Run:
             self.step_lat[tid] = []
             rows[tid] = {"rps": round(sum(x["rps"] for x in pts) / len(pts), 1) if pts else 0, "p50": pct(lat, 50), "p95": pct(lat, 95),
                          "p99": pct(lat, 99), "err": sum(x["err"] for x in self.series[tid] if t0 < x["t"] <= t1)}
+        with self.lock:
+            served = {tid: dict(self.step_pods[tid]) for tid in self.p["targets"] if self.step_pods[tid]}
+            self.step_pods = {t[0]: {} for t in TARGETS}
         cpu = [c for c in self.cpu if t0 + (t1 - t0) * 0.2 < c["t"] <= t1 + 5]
         cores = {k: round(sum(c["elements"][k]["cpu"] for c in cpu) / len(cpu), 2) for k, _, _ in ELEMENTS} if cpu else {}
         node = round(max((n["pct"] or 0 for c in cpu for n in c["nodes"].values()), default=0), 1) if cpu else None
@@ -329,7 +336,7 @@ class Run:
                 node_avg.setdefault(name, []).append(v["pct"] or 0)
         with self.lock:
             self.steps.append({"n": step["n"], "workers": step["workers"], "t0": round(t0, 1), "t1": round(t1, 1), "rows": rows,
-                               "cpu": cores, "node_pct": node, "pods": pods_meta,
+                               "cpu": cores, "node_pct": node, "pods": pods_meta, "served": served,
                                "pod_cpu": {k: round(sum(v) / len(v), 2) for k, v in pod_cpu.items()},
                                "node_avg": {k: round(sum(v) / len(v), 1) for k, v in node_avg.items()}})
 

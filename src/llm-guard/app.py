@@ -16,6 +16,14 @@ from llm_guard.input_scanners import PromptInjection, Secrets
 from llm_guard.input_scanners.prompt_injection import MatchType
 
 app = FastAPI()
+POD = os.environ.get("HOSTNAME", "")
+
+
+@app.middleware("http")
+async def served_by(request, call_next):    # the guardrail bench counts requests per pod from this header
+    response = await call_next(request)
+    response.headers["X-Served-By"] = POD
+    return response
 
 # One thread per vCPU stalls at the thread barrier when another process holds a core; leave headroom.
 torch.set_num_threads(int(os.environ.get("TORCH_NUM_THREADS", "4")))
