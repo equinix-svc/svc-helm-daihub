@@ -999,7 +999,7 @@ data:
       legend("lg_rps", sr); legend("lg_p95", sp); legend("lg_cpu", sc); legend("lg_node", sn);
       chart($("c_rps"), sr, { xmax, steps: uniq, stage, unit: "req/s", fmt: v => v + " req/s" });
       chart($("c_p95"), sp, { xmax, steps: uniq, stage, unit: "ms", fmt: v => Math.round(v) + " ms" });
-      chart($("c_cpu"), sc, { xmax, steps: uniq, stage, unit: "cpu", limit: allocCores, limitLabel: allocCores ? allocCores + " cpu: a whole node" : "", fmt: v => v.toFixed(2) + " cores" });
+      chart($("c_cpu"), sc, { xmax, steps: uniq, stage, unit: "cpu", limit: allocCores, limitLabel: allocCores ? allocCores + " cpu: max per node" : "", fmt: v => v.toFixed(2) + " cores" });
       chart($("c_node"), sn, { xmax, steps: uniq, stage, unit: "%", limit: D && D.params ? D.params.cpu_stop_pct : 0, limitLabel: D && D.params ? "stop limit " + D.params.cpu_stop_pct + " %" : "", fmt: v => v.toFixed(1) + " %" });
       paintTotals();
       paintTable(tl, running);
