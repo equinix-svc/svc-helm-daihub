@@ -311,13 +311,13 @@ Anyone who passes the login can use the demo key, within its budget and rate lim
 
 #### 2.3.4 Service copies
 
-On a cluster, each core service has two copies, always on different nodes. A failed node leaves one copy serving. A service copy is a running container; a disk copy is something else ([section 2.4](#24-databases-and-storage)).
+On a cluster, each core service has two copies, always on different nodes (LLM Guard has three on the live three-node cluster). A failed node leaves one copy serving. A service copy is a running container; a disk copy is something else ([section 2.4](#24-databases-and-storage)).
 
 | Service | Single node | Cluster | Kind on a cluster |
 |---|---|---|---|
 | LiteLLM (gateway) | 1 | 2 | Deployment; both share Postgres and Redis |
 | Presidio analyzer, anonymizer (guardrails) | 1 each | 2 each | Deployment |
-| LLM Guard (guardrail) | 1 | 2 | StatefulSet, one volume per copy |
+| LLM Guard (guardrail) | 1 | 2 by default, 3 on the live three-node cluster | StatefulSet, one volume per copy (`replicas` in the stack file) |
 | Langfuse web, worker (observability) | 1 each | 2 each | Deployment |
 | CoreDNS (cluster DNS) | 1 | 2 | scaled by Day 0 |
 | Postgres, Redis, ClickHouse, SeaweedFS | 1 each | 1 each | restarts on another node with its Longhorn copy |
@@ -398,7 +398,7 @@ flowchart TB
 | Service | Containers on a cluster | Data on disk |
 |---|---|---|
 | LiteLLM, Presidio, Langfuse web and worker | 2 | none of their own |
-| LLM Guard | 2 | one volume each (software and model, no user data), each replicated twice |
+| LLM Guard | 2 (3 on the live cluster) | one volume each (software and model, no user data); replicated twice on a new cluster, on local storage on the live one |
 | PostgreSQL, Redis, ClickHouse, SeaweedFS | **1** | one volume each, replicated twice |
 | Qdrant, rag-service | 1 | one volume each, replicated twice |
 
@@ -413,7 +413,7 @@ On a cluster, the stack volumes are created on `longhorn` from the start. They w
 |---|---|
 | `postgres-data` | 10 Gi |
 | `clickhouse-data`, `langfuse-s3-all-in-one-data` | 20 Gi each |
-| `llm-guard-data` (single node); `data-llm-guard-0`, `data-llm-guard-1` (cluster) | 8 Gi each |
+| `llm-guard-data` (single node); `data-llm-guard-0`, `-1` and `-2` (cluster) | 8 Gi each |
 | `qdrant-storage-qdrant-0` | 5 Gi |
 | `rag-service-data` | 3 Gi |
 | `redis-data` | 1 Gi |
