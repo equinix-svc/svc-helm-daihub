@@ -317,7 +317,7 @@ On a cluster, each core service has two copies, always on different nodes (LLM G
 |---|---|---|---|
 | LiteLLM (gateway) | 1 | 2 | Deployment; both share Postgres and Redis |
 | Presidio analyzer, anonymizer (guardrails) | 1 each | 2 each | Deployment |
-| LLM Guard (guardrail) | 1 | 2 by default, 3 on the live three-node cluster | StatefulSet, one volume per copy (`replicas` in the stack file); runs the model with PyTorch, or with ONNX Runtime (`X-Engine: onnx`) or ONNX Runtime with int8 weights (`X-Engine: onnx-int8`) when a request asks for it; the ONNX engines are loaded on demand with `POST /engine/<name>/load`, installed at pod start by `llm-guard[onnxruntime]`; int8 is the same ONNX model quantized once by the pod (kept in `/data/onnx-int8`) and compared with PyTorch on eight fixed sentences; memory limit 8 Gi |
+| LLM Guard (guardrail) | 1 | 2 by default, 3 on the live three-node cluster | StatefulSet, one volume per copy (`replicas` in the stack file); runs the model with PyTorch, or with ONNX Runtime (`X-Engine: onnx`) or ONNX Runtime with int8 weights (`X-Engine: onnx-int8`) when a request asks for it; the ONNX engines are loaded on demand with `POST /engine/<name>/load`, installed at pod start by `llm-guard[onnxruntime]`; int8 is the same ONNX model with its matrix-multiplication weights quantized per channel, once by the pod (kept in `/data/onnx-int8-v2`) and compared with PyTorch on eight fixed sentences; memory limit 8 Gi |
 | Langfuse web, worker (observability) | 1 each | 2 each | Deployment |
 | CoreDNS (cluster DNS) | 1 | 2 | scaled by Day 0 |
 | Postgres, Redis, ClickHouse, SeaweedFS | 1 each | 1 each | restarts on another node with its Longhorn copy |

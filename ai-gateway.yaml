@@ -284,10 +284,11 @@ data:
     # Three engines for the same model: PyTorch (loaded at start), ONNX Runtime and ONNX Runtime with int8 weights. The two ONNX
     # engines are loaded on demand (POST /engine/<name>/load), so a pod that never benchmarks them pays nothing. A request picks
     # one with the X-Engine header; without it GUARD_ENGINE. int8 is not a runtime: it is the same ONNX model with its weights
-    # quantized (dynamic, per tensor) and still runs on ONNX Runtime; the quantized file is made once and kept on the volume.
+    # quantized (dynamic, per channel, matrix multiplications only: quantizing every weight made DeBERTa miss all injections)
+    # and still runs on ONNX Runtime; the quantized file is made once and kept on the volume.
     DEFAULT_ENGINE = os.environ.get("GUARD_ENGINE", "pytorch").lower()
     ONNX_THREADS = int(os.environ.get("ONNX_NUM_THREADS", os.environ.get("TORCH_NUM_THREADS", "4")))
-    INT8_DIR = os.environ.get("INT8_DIR", "/data/onnx-int8")
+    INT8_DIR = os.environ.get("INT8_DIR", "/data/onnx-int8-v2")      # v2: per-channel, MatMul only (v1 quantized every weight and no longer detected injections)
     ENGINES = {"pytorch": {"state": "ready", "scanner": injection_scanner, "error": "", "note": ""},
                "onnx": {"state": "off", "scanner": None, "error": "", "note": ""},
                "onnx-int8": {"state": "off", "scanner": None, "error": "", "note": ""}}
@@ -330,7 +331,7 @@ data:
             shutil.copy(hf_hub_download(V2_MODEL.onnx_path, f"{V2_MODEL.onnx_subfolder}/config.json", revision=V2_MODEL.onnx_revision),
                         os.path.join(INT8_DIR, "config.json"))
             from onnxruntime.quantization import QuantType, quantize_dynamic
-            quantize_dynamic(src, target + ".tmp", weight_type=QuantType.QInt8)
+            quantize_dynamic(src, target + ".tmp", weight_type=QuantType.QInt8, per_channel=True, op_types_to_quantize=["MatMul"])
             os.replace(target + ".tmp", target)
         return dataclasses.replace(V2_MODEL, onnx_path=INT8_DIR, onnx_revision=None, onnx_subfolder="", onnx_filename="model.onnx")
 
