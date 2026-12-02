@@ -109,7 +109,7 @@
   <aside>
     <div class="card first"><h2>Guardrails</h2><div class="checks" id="targets"></div>
       <div class="lead" style="margin-top:12px" title="How LLM Guard runs the prompt-injection model: PyTorch (today), ONNX Runtime (same model, other runtime) or ONNX Runtime with int8 weights. An ONNX engine is loaded in the pods when a run starts; the first time that downloads about 740 MB, and int8 also makes the quantized file, which can take a few minutes.">LLM Guard engine</div>
-      <div class="chips" id="engines"><button class="chip on" type="button" data-engine="pytorch" title="PyTorch, the engine LLM Guard uses today.">PyTorch</button><button class="chip" type="button" data-engine="onnx" title="ONNX Runtime, same model. Loaded on the LLM Guard pods when the run starts.">ONNX</button><button class="chip" type="button" data-engine="onnx-int8" title="ONNX Runtime with the weights quantized to 8-bit integers (smaller and usually faster, a little less exact). The pods make the quantized file the first time, which takes a few minutes, and keep it.">ONNX-int8</button></div></div>
+      <div class="chips" id="engines"><button class="chip" type="button" data-engine="pytorch" title="PyTorch, the engine the gateway uses today.">PyTorch</button><button class="chip on" type="button" data-engine="onnx" title="ONNX Runtime, same model. Loaded on the LLM Guard pods (preloaded after they start).">ONNX</button><button class="chip" type="button" data-engine="onnx-int8" title="ONNX Runtime with the weights quantized to 8-bit integers (smaller and usually faster, a little less exact). The pods make the quantized file the first time, which takes a few minutes, and keep it.">ONNX-int8</button></div></div>
     <div class="card">
       <h2>Load</h2>
       <div class="lead">Preset</div>
@@ -174,7 +174,7 @@ const PRESETS = {
   soak: { workers_start: 8, workers_end: 8, steps: 1, step_seconds: 60, text_len: 400, sensitive_pct: 40, think_ms: 50 },
 };
 const SLIDERS = { workers_start: "workers", workers_end: "workers", steps: "steps", step_seconds: "step_seconds", think_ms: "think_ms", text_len: "text_len", sensitive_pct: "sensitive_pct", cpu_stop_pct: "cpu_stop_pct" };
-let engine = "pytorch";
+let engine = "onnx";
 const ENGINE_LABEL = { pytorch: "PyTorch", onnx: "ONNX", "onnx-int8": "ONNX-int8" };
 const plural = n => n === 1 ? "user" : "users";
 

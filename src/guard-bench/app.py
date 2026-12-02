@@ -42,8 +42,8 @@ GATEWAY = os.environ.get("GATEWAY_URL", "http://ai-litellm:4000")
 TARGETS = [
     ("analyzer", "Presidio analyzer (spaCy model)", "analyzer", "/analyze", "/health"),
     ("anonymizer", "Presidio anonymizer (no model)", "anonymizer", "/anonymize", "/health"),
-    ("guard_prompt", "LLM Guard: prompt injection (DeBERTa v3 protectAI)", "guard", "/scan/prompt", "/healthz"),
-    ("guard_secrets", "LLM Guard: secrets (detect-secrets)", "guard", "/scan/secrets", "/healthz"),
+    ("guard_prompt", "prompt-injec (DeBERTa protectAI)", "guard", "/scan/prompt", "/healthz"),
+    ("guard_secrets", "secrets (detect-secrets)", "guard", "/scan/secrets", "/healthz"),
 ]
 ENGINES = ('pytorch', 'onnx', 'onnx-int8')    # LLM Guard prompt-injection engines the bench can ask for (X-Engine header)
 ENGINE_LABEL = {'pytorch': 'PyTorch', 'onnx': 'ONNX', 'onnx-int8': 'ONNX-int8'}
@@ -56,7 +56,7 @@ ELEMENTS = [("analyzer", "Presidio analyzer", "presidio-analyzer-"), ("anonymize
 
 LIMITS = {"workers": [1, 32], "steps": [1, 8], "step_seconds": [10, 60], "text_len": [50, 2000], "sensitive_pct": [0, 100],
           "think_ms": [0, 500], "cpu_stop_pct": [50, 95], "max_total_seconds": 480, "cooldown_seconds": 30}
-DEFAULTS = {"targets": ["guard_prompt", "guard_secrets"], "workers_start": 1, "workers_end": 16, "steps": 5, "step_seconds": 20,
+DEFAULTS = {"targets": ["guard_prompt", "guard_secrets"], "engine": "onnx", "workers_start": 1, "workers_end": 16, "steps": 5, "step_seconds": 20,
             "text_len": 400, "sensitive_pct": 40, "think_ms": 0, "cpu_stop_pct": 70}
 REQUEST_TIMEOUT = 30
 DATA_DIR = os.environ.get("DATA_DIR", "/data/runs")
@@ -618,7 +618,7 @@ class Bench:
                  "sensitive_pct": clamp(raw.get("sensitive_pct"), "sensitive_pct", DEFAULTS["sensitive_pct"]),
                  "think_ms": clamp(raw.get("think_ms"), "think_ms", DEFAULTS["think_ms"]),
                  "cpu_stop_pct": clamp(raw.get("cpu_stop_pct"), "cpu_stop_pct", DEFAULTS["cpu_stop_pct"]),
-                 "engine": raw.get("engine") if raw.get("engine") in ENGINES else "pytorch"}
+                 "engine": raw.get("engine") if raw.get("engine") in ENGINES else DEFAULTS["engine"]}
             if p["steps"] * p["step_seconds"] > LIMITS["max_total_seconds"]:
                 return 400, {"error": f"a run is limited to {LIMITS['max_total_seconds']} seconds"}
             down = []
