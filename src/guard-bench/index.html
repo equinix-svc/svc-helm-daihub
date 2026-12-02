@@ -131,7 +131,7 @@
     </div>
     <div class="card">
       <h2>Safety</h2>
-      <div class="field" style="margin-top:2px"><label title="The run stops by itself when every node that runs a guardrail under test stays above this CPU for two readings in a row (about 10 s). A single node above 95% stops it at once, to protect the other services on that node.">Stop when all nodes are above (%) <span class="val" id="v_cpu_stop_pct"></span></label><input type="range" id="cpu_stop_pct" step="5"></div>
+      <div class="field" style="margin-top:2px"><label title="The run stops by itself when every node that runs a guardrail under test stays above this CPU for two readings in a row (about 10 s). Two nodes above 95% stop it at once, to protect the other services on those nodes.">Stop when all nodes are above (%) <span class="val" id="v_cpu_stop_pct"></span></label><input type="range" id="cpu_stop_pct" step="5"></div>
       <div class="kv" id="total"></div>
       <button class="btn red" id="start" type="button">Start run</button>
       <button class="btn" id="stop" type="button" disabled>Stop</button>

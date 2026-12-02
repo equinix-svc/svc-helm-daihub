@@ -62,7 +62,7 @@ data:
     ENGINE_LABEL = {'pytorch': 'PyTorch', 'onnx': 'ONNX', 'onnx-int8': 'ONNX-int8'}
     ONNX_LOAD_SECONDS = 300         # time allowed for an ONNX engine to download and load on every pod (int8 also quantizes the first time)
     INT8_LOAD_SECONDS = 900
-    NODE_CEILING = 95   # percent: one node above this stops the run, whatever the other nodes do
+    NODE_CEILING = 95   # percent: when two nodes are above this the run stops, whatever the other nodes do (one node only, on a one-node cluster)
     # pod name prefix -> element shown in the CPU graph
     ELEMENTS = [("analyzer", "Presidio analyzer", "presidio-analyzer-"), ("anonymizer", "Presidio anonymizer", "presidio-anonymizer-"),
                 ("guard", "LLM Guard", "llm-guard-")]
@@ -355,11 +355,12 @@ data:
                         pct = lambda n: nodes[n]["pct"] or 0
                         full = bool(used) and all(pct(n) > limit for n in used)       # every node running a tested guardrail is full
                         worst = max(nodes, key=pct, default=None)
-                        ceiling = worst is not None and pct(worst) > NODE_CEILING     # one node near saturation: protect the other services on it
+                        over = sorted((n for n in nodes if pct(n) > NODE_CEILING), key=pct, reverse=True)
+                        ceiling = len(over) >= min(2, len(nodes))                     # two nodes near saturation: protect the other services on them
                         hot = hot + 1 if full or ceiling else 0
                         if hot >= 2:
                             if ceiling and not full:
-                                self._abort(f"node {worst} above {NODE_CEILING}% CPU ({pct(worst)}%), the safety ceiling for one node")
+                                self._abort(f"{len(over)} nodes above {NODE_CEILING}% CPU ({', '.join(f'{n} {pct(n)}%' for n in over)}), the safety ceiling")
                             else:
                                 self._abort("every node running the tested guardrails is above %d%% CPU (%s)" % (limit, ", ".join(f"{n} {pct(n)}%" for n in sorted(used))))
                     except Exception as e:
@@ -871,7 +872,7 @@ data:
         </div>
         <div class="card">
           <h2>Safety</h2>
-          <div class="field" style="margin-top:2px"><label title="The run stops by itself when every node that runs a guardrail under test stays above this CPU for two readings in a row (about 10 s). A single node above 95% stops it at once, to protect the other services on that node.">Stop when all nodes are above (%) <span class="val" id="v_cpu_stop_pct"></span></label><input type="range" id="cpu_stop_pct" step="5"></div>
+          <div class="field" style="margin-top:2px"><label title="The run stops by itself when every node that runs a guardrail under test stays above this CPU for two readings in a row (about 10 s). Two nodes above 95% stop it at once, to protect the other services on those nodes.">Stop when all nodes are above (%) <span class="val" id="v_cpu_stop_pct"></span></label><input type="range" id="cpu_stop_pct" step="5"></div>
           <div class="kv" id="total"></div>
           <button class="btn red" id="start" type="button">Start run</button>
           <button class="btn" id="stop" type="button" disabled>Stop</button>
