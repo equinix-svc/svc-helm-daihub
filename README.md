@@ -317,7 +317,7 @@ On a cluster, each core service has two copies, always on different nodes (LLM G
 |---|---|---|---|
 | LiteLLM (gateway) | 1 | 2 | Deployment; both share Postgres and Redis |
 | Presidio analyzer, anonymizer (guardrails) | 1 each | 2 each | Deployment |
-| LLM Guard (guardrail) | 1 | 2 by default, 3 on the live three-node cluster | StatefulSet, one volume per copy (`replicas` in the stack file) |
+| LLM Guard (guardrail) | 1 | 2 by default, 3 on the live three-node cluster | StatefulSet, one volume per copy (`replicas` in the stack file); runs the model with PyTorch, or with ONNX Runtime when a request asks for it (`X-Engine: onnx`, loaded on demand with `POST /engine/onnx/load`, installed at pod start by `llm-guard[onnxruntime]`, memory limit 6 Gi) |
 | Langfuse web, worker (observability) | 1 each | 2 each | Deployment |
 | CoreDNS (cluster DNS) | 1 | 2 | scaled by Day 0 |
 | Postgres, Redis, ClickHouse, SeaweedFS | 1 each | 1 each | restarts on another node with its Longhorn copy |
@@ -350,7 +350,7 @@ sudo k3s kubectl delete -f https://raw.githubusercontent.com/equinix-svc/svc-hel
 | Item | Detail |
 |---|---|
 | Access | the whole page asks for the admin login (Traefik `basic-auth`, the same as the chat page) |
-| Controls | guardrails, users (first and last stage), ramp stages, seconds per stage, pause between requests, text length, share of sensitive content, node CPU limit; presets Smoke, Ramp, Soak |
+| Controls | guardrails, users (first and last stage), ramp stages, seconds per stage, pause between requests, text length, share of sensitive requests (each request contains an injection phrase, personal data or a fake secret with that probability), node CPU limit, LLM Guard engine (PyTorch or ONNX); presets Smoke, Ramp, Soak |
 | Limits | one run at a time, 32 users per guardrail, 60 s per stage, 8 minutes, 30 s between runs |
 | Stops by itself | every node that runs a tested guardrail above the CPU limit twice in a row (readings 5 s apart), any single node above 95%, more than half of the requests failing, or LiteLLM not answering |
 | CPU data | CPU in cores for each guardrail pod (with the node it runs on) and in percent for each node, from the Kubernetes metrics API and the endpoint slices of the services, read-only (Role `guard-bench-metrics`, ClusterRole `guard-bench-nodes`); it refreshes about every 15 seconds. Each curve is one pod, in the colour family of its guardrail: a gap between the copies of a guardrail means the load is not shared evenly. The "Requests per pod" table counts the requests each LLM Guard copy answered (it names itself in the `X-Served-By` header). LLM Guard also reports its scan time and the requests it was handling (`X-Service-Ms`, `X-Inflight`), which the bench draws as "Waiting in LLM Guard" (client time minus scan time) and "Requests in progress per pod". The prompt scan runs the model only when the text contains an injection phrase, so set "Sensitive content" near 0 to measure ordinary traffic |

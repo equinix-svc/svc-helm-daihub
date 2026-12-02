@@ -300,6 +300,10 @@ spec:
                 /data/venv/bin/pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
                 /data/venv/bin/pip install --no-cache-dir -r /app/requirements.txt
               fi
+              # ONNX Runtime for the optional ONNX engine; if it cannot be installed the pod runs with PyTorch only
+              if ! /data/venv/bin/python -c "import optimum.onnxruntime" 2>/dev/null; then
+                /data/venv/bin/pip install --no-cache-dir "llm-guard[onnxruntime]==0.3.16" || echo "ONNX support not installed: PyTorch only"
+              fi
               exec /data/venv/bin/uvicorn app:app --host 0.0.0.0 --port 8000
           env:
             - { name: HF_HOME, value: /data/hf }
@@ -314,7 +318,7 @@ spec:
             periodSeconds: 10
           resources:
             requests: { cpu: 200m, memory: 1Gi }
-            limits: { memory: 3Gi }
+            limits: { memory: 6Gi }
           volumeMounts:
             - { name: data, mountPath: /data }
             - { name: app, mountPath: /app }

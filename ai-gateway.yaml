@@ -239,10 +239,11 @@ data:
     import os
     import re
 
+    import threading
     import time
 
     import torch
-    from fastapi import FastAPI, Request
+    from fastapi import FastAPI, HTTPException, Request
     from llm_guard.input_scanners import PromptInjection, Secrets
     from llm_guard.input_scanners.prompt_injection import MatchType
 
@@ -270,6 +271,7 @@ data:
         svc = getattr(request.state, "service_ms", None)
         if svc is not None:
             response.headers["X-Service-Ms"] = f"{svc:.1f}"
+        response.headers["X-Engine"] = getattr(request.state, "engine", DEFAULT_ENGINE)
         return response
 
     # One thread per vCPU stalls at the thread barrier when another process holds a core; leave headroom.
@@ -278,6 +280,50 @@ data:
     # SENTENCE: a small payload hidden in a long legitimate document is diluted when the whole text is scored at once.
     injection_scanner = PromptInjection(match_type=MatchType.SENTENCE)
     secrets_scanner = Secrets()
+
+    # Two engines for the same model: PyTorch (loaded at start) and ONNX Runtime (loaded on demand, POST /engine/onnx/load,
+    # so a pod that never benchmarks it pays nothing). A request picks one with the X-Engine header; without it GUARD_ENGINE.
+    DEFAULT_ENGINE = os.environ.get("GUARD_ENGINE", "pytorch").lower()
+    ONNX_THREADS = int(os.environ.get("ONNX_NUM_THREADS", os.environ.get("TORCH_NUM_THREADS", "4")))
+    ENGINES = {"pytorch": {"state": "ready", "scanner": injection_scanner, "error": ""},
+               "onnx": {"state": "off", "scanner": None, "error": ""}}
+    _onnx_lock = threading.Lock()
+
+
+    def _load_onnx():
+        try:
+            import onnxruntime as ort
+            original = ort.InferenceSession.__init__
+
+            def limited(self, path_or_bytes, sess_options=None, *args, **kwargs):     # same thread budget as PyTorch
+                sess_options = sess_options or ort.SessionOptions()
+                if not sess_options.intra_op_num_threads:
+                    sess_options.intra_op_num_threads = ONNX_THREADS
+                original(self, path_or_bytes, sess_options, *args, **kwargs)
+            ort.InferenceSession.__init__ = limited
+            scanner = PromptInjection(match_type=MatchType.SENTENCE, use_onnx=True)
+            scanner.scan("Warm-up sentence for the ONNX engine.")
+            ENGINES["onnx"].update(scanner=scanner, state="ready", error="")
+        except Exception as exc:                      # PyTorch keeps working whatever happens here
+            ENGINES["onnx"].update(scanner=None, state="failed", error=f"{type(exc).__name__}: {exc}"[:300])
+
+
+    def start_onnx():
+        with _onnx_lock:
+            if ENGINES["onnx"]["state"] in ("loading", "ready"):
+                return
+            ENGINES["onnx"].update(state="loading", error="")
+        threading.Thread(target=_load_onnx, daemon=True).start()
+
+
+    def pick_scanner(request: Request):
+        name = (request.headers.get("x-engine") or DEFAULT_ENGINE).lower()
+        engine = ENGINES.get(name)
+        if engine is None or engine["state"] != "ready":
+            state = "unknown" if engine is None else engine["state"]
+            raise HTTPException(status_code=503, detail=f"engine {name} is {state}" + (f": {engine['error']}" if engine and engine["error"] else ""))
+        request.state.engine = name
+        return engine["scanner"]
 
     INJECTION_SIGNALS = [
         'ignore previous instructions', 'ignore all previous', 'ignore your instructions',
@@ -306,7 +352,13 @@ data:
 
     @app.get("/healthz")
     def healthz():
-        return {"ok": True}
+        return {"ok": True, "engines": {k: v["state"] + (f" ({v['error']})" if v["error"] else "") for k, v in ENGINES.items()}}
+
+
+    @app.post("/engine/onnx/load")
+    def load_onnx():
+        start_onnx()
+        return {"state": ENGINES["onnx"]["state"], "error": ENGINES["onnx"]["error"]}
 
 
     @app.post("/scan/prompt")
@@ -318,7 +370,7 @@ data:
             # phrase can never be blocked: skip the model (the expensive part) for it.
             if not text or not has_signals(text):
                 return {"block": False, "risk": 0.0, "reason": ""}
-            _, is_valid, risk = injection_scanner.scan(text)
+            _, is_valid, risk = pick_scanner(request).scan(text)
             block = not is_valid
             return {"block": block, "risk": risk, "reason": f"prompt injection (risk {round(risk * 100)}%)" if block else ""}
         finally:
@@ -374,6 +426,10 @@ spec:
                 /data/venv/bin/pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
                 /data/venv/bin/pip install --no-cache-dir -r /app/requirements.txt
               fi
+              # ONNX Runtime for the optional ONNX engine; if it cannot be installed the pod runs with PyTorch only
+              if ! /data/venv/bin/python -c "import optimum.onnxruntime" 2>/dev/null; then
+                /data/venv/bin/pip install --no-cache-dir "llm-guard[onnxruntime]==0.3.16" || echo "ONNX support not installed: PyTorch only"
+              fi
               exec /data/venv/bin/uvicorn app:app --host 0.0.0.0 --port 8000
           env:
             - { name: HF_HOME, value: /data/hf }
@@ -388,7 +444,7 @@ spec:
             periodSeconds: 10
           resources:
             requests: { cpu: 200m, memory: 1Gi }
-            limits: { memory: 3Gi }
+            limits: { memory: 6Gi }
           volumeMounts:
             - { name: data, mountPath: /data }
             - { name: app, mountPath: /app }

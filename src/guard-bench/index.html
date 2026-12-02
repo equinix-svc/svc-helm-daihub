@@ -107,7 +107,9 @@
 <div class="top2"><label class="crumb" title="Every finished run is saved. The newest one opens by itself; pick an older one to look at it.">Run <select id="runsel"><option value="">Latest run</option></select></label><span class="crumb" id="reason"></span><span class="grow"></span><span class="crumb" id="totals"></span></div>
 <div class="wrap">
   <aside>
-    <div class="card first"><h2>Guardrails</h2><div class="checks" id="targets"></div></div>
+    <div class="card first"><h2>Guardrails</h2><div class="checks" id="targets"></div>
+      <div class="lead" style="margin-top:12px" title="The engine that runs the prompt-injection model in LLM Guard: PyTorch (today) or ONNX Runtime (same model, other runtime). ONNX is loaded in the pods when a run starts; the first time it downloads about 740 MB, which can take a few minutes.">LLM Guard engine</div>
+      <div class="chips" id="engines"><button class="chip on" type="button" data-engine="pytorch" title="PyTorch, the engine LLM Guard uses today.">PyTorch</button><button class="chip" type="button" data-engine="onnx" title="ONNX Runtime, same model. Loaded on the LLM Guard pods when the run starts.">ONNX</button></div></div>
     <div class="card">
       <h2>Load</h2>
       <div class="lead">Preset</div>
@@ -125,7 +127,7 @@
     <div class="card">
       <h2>Payload</h2>
       <div class="field" style="margin-top:2px"><label title="Size of each test text. Longer texts cost more CPU, especially for LLM Guard.">Text length (characters) <span class="val" id="v_text_len"></span></label><input type="range" id="text_len" step="50"></div>
-      <div class="field"><label title="Share of each text that is personal data (Presidio), an injection phrase (prompt scan) or a fake secret (secrets scan).">Sensitive content (%) <span class="val" id="v_sensitive_pct"></span></label><input type="range" id="sensitive_pct" step="5"></div>
+      <div class="field"><label title="Share of the REQUESTS that contain sensitive content: one injection phrase (prompt scan), or one to three personal-data items (Presidio) or fake secrets (secrets scan). The other requests are plain text. At 0 % no request has a phrase, so the prompt scan never runs the model.">Sensitive requests (%) <span class="val" id="v_sensitive_pct"></span></label><input type="range" id="sensitive_pct" step="5"></div>
     </div>
     <div class="card">
       <h2>Safety</h2>
@@ -172,10 +174,11 @@ const PRESETS = {
   soak: { workers_start: 8, workers_end: 8, steps: 1, step_seconds: 60, text_len: 400, sensitive_pct: 40, think_ms: 50 },
 };
 const SLIDERS = { workers_start: "workers", workers_end: "workers", steps: "steps", step_seconds: "step_seconds", think_ms: "think_ms", text_len: "text_len", sensitive_pct: "sensitive_pct", cpu_stop_pct: "cpu_stop_pct" };
+let engine = "pytorch";
 const plural = n => n === 1 ? "user" : "users";
 
 function params() {
-  const p = { targets: Object.keys(sel).filter(k => sel[k]) };
+  const p = { targets: Object.keys(sel).filter(k => sel[k]), engine: engine };
   for (const k of Object.keys(SLIDERS)) p[k] = +$(k).value;
   return p;
 }
@@ -206,12 +209,14 @@ $("start").onclick = async () => {
 $("stop").onclick = async () => { await post("stop"); poll(); };
 $("refresh").onclick = () => poll();
 document.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => applyPreset(b.dataset.preset));
+function setEngine(e) { engine = e; document.querySelectorAll("[data-engine]").forEach(b => b.classList.toggle("on", b.dataset.engine === e)); }
+document.querySelectorAll("[data-engine]").forEach(b => b.onclick = () => setEngine(b.dataset.engine));
 
 // ---------------------------------------------------------------- saved runs
 const fmtDate = ms => new Date(ms).toLocaleString(undefined, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 function describe(r) {
   const u = r.workers_start === r.workers_end ? r.workers_start : r.workers_start + " to " + r.workers_end;
-  return `${fmtDate(r.started * 1000)} · ${u} ${plural(r.workers_end)} · ${r.targets.length} guardrail${r.targets.length === 1 ? "" : "s"} · ${r.state}`;
+  return `${fmtDate(r.started * 1000)} · ${u} ${plural(r.workers_end)} · ${r.targets.length} guardrail${r.targets.length === 1 ? "" : "s"}${r.engine ? " · " + (r.engine === "onnx" ? "ONNX" : "PyTorch") : ""} · ${r.state}`;
 }
 async function loadRuns() {
   try { runs = (await (await fetch(API + "runs", { cache: "no-store" })).json()).runs || []; } catch (e) { return; }
@@ -352,7 +357,7 @@ function paintAll() {
   if (viewing) { $("dot").className = "dot"; $("status").textContent = "Saved run"; $("reason").className = "crumb warn"; $("reason").textContent = `Viewing the run of ${fmtDate(viewing)}${D && D.reason ? ": " + D.reason : ""}. Choose "Latest run" to go back.`; }
   $("start").disabled = running; $("stop").disabled = !running;
   document.querySelectorAll("aside input:not([data-soon])").forEach(i => { i.disabled = running || (i.id === "workers_end" && +$("steps").value === 1); });
-  document.querySelectorAll("#targets button, #presets button").forEach(b => { b.disabled = running; });
+  document.querySelectorAll("#targets button, #presets button, #engines button").forEach(b => { b.disabled = running; });
 
   const tl = cfg.targets.filter(t => D ? (D.params.targets || []).includes(t.id) : true);
   const sr = tl.map(t => ({ id: t.id, label: t.label, color: col(t.id), pts: ((D && D.series[t.id]) || []).map(p => [p.t, p.rps]) }));
@@ -400,6 +405,7 @@ function paintTotals() {
   const p95 = Math.max(0, ...Object.values(D.series).flatMap(a => a.map(p => p.p95 || 0)));
   const node = Math.max(0, ...D.cpu.flatMap(c => Object.values(c.nodes).map(n => n.pct || 0)));
   $("totals").innerHTML = `Requests <b>${ok.toLocaleString()}</b> &nbsp;&middot;&nbsp; Peak <b>${Math.round(peak).toLocaleString()}</b> req/s &nbsp;&middot;&nbsp; Max p95 <b>${Math.round(p95).toLocaleString()}</b> ms &nbsp;&middot;&nbsp; Node CPU <b>${node ? node + " %" : "-"}</b> &nbsp;&middot;&nbsp; Errors <b class="${bad ? "bad" : ""}">${bad}</b>` +
+    (D.params && D.params.engine && D.params.targets.some(t => t.startsWith("guard")) ? ` &nbsp;&middot;&nbsp; LLM Guard <b>${D.params.engine === "onnx" ? "ONNX" : "PyTorch"}</b>` : "") +
     (D.cpu_error ? ' &nbsp;&middot;&nbsp; <b class="bad">CPU data error</b>' : "");
 }
 

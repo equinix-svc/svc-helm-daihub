@@ -45,6 +45,8 @@ TARGETS = [
     ("guard_prompt", "LLM Guard: prompt injection", "guard", "/scan/prompt", "/healthz"),
     ("guard_secrets", "LLM Guard: secrets", "guard", "/scan/secrets", "/healthz"),
 ]
+ENGINES = ('pytorch', 'onnx')    # LLM Guard prompt-injection engines the bench can ask for (X-Engine header)
+ONNX_LOAD_SECONDS = 300         # time allowed for the ONNX engine to download and load on every pod
 NODE_CEILING = 95   # percent: one node above this stops the run, whatever the other nodes do
 # pod name prefix -> element shown in the CPU graph
 ELEMENTS = [("analyzer", "Presidio analyzer", "presidio-analyzer-"), ("anonymizer", "Presidio anonymizer", "presidio-anonymizer-"),
@@ -111,13 +113,19 @@ def secret(rng):
 
 
 def make_text(rng, length, sensitive_pct, kind):
+    """A text of about `length` characters. With a probability of `sensitive_pct` percent the REQUEST contains sensitive
+    content (one injection phrase, or one to three personal-data or secret items), otherwise it is plain text."""
+    make = {"pii": pii, "secret": secret}.get(kind, lambda r: r.choice(INJECTION))
+    sensitive = rng.randint(1, 100) <= sensitive_pct
+    items = [make(rng) for _ in range(rng.randint(1, 3) if kind in ("pii", "secret") else 1)] if sensitive else []
+    budget = max(length, 20) - sum(len(x) + 1 for x in items)
     parts = []
-    while sum(len(p) + 1 for p in parts) < length:
-        if rng.randint(1, 100) <= sensitive_pct:
-            parts.append({"pii": pii, "secret": secret}.get(kind, lambda r: r.choice(INJECTION))(rng))
-        else:
-            parts.append(" ".join(rng.choice(FILLER) for _ in range(rng.randint(6, 14))) + ".")
-    return " ".join(parts)[:max(length, 20)]
+    while sum(len(p) + 1 for p in parts) < budget:
+        parts.append(" ".join(rng.choice(FILLER) for _ in range(rng.randint(6, 14))) + ".")
+    for item in items:
+        parts.insert(rng.randint(0, len(parts)), item)
+    text = " ".join(parts)
+    return text if items else text[:max(length, 20)]
 
 
 # ---------------------------------------------------------------- Kubernetes metrics (read-only)
@@ -155,6 +163,18 @@ def pod_nodes():  # pod name -> node, from the endpoint slices of the services (
     except Exception:
         pass
     return out
+
+
+def guard_pod_urls():
+    """http://<pod ip>:<port> of every ready LLM Guard pod (from the endpoint slices of the service)."""
+    port = urllib.parse.urlparse(SERVICES["guard"]).port or 8000
+    urls = []
+    for sl in kube_get(f"/apis/discovery.k8s.io/v1/namespaces/{NS}/endpointslices")["items"]:
+        for ep in sl.get("endpoints") or []:
+            ref = ep.get("targetRef") or {}
+            if ref.get("kind") == "Pod" and ref.get("name", "").startswith("llm-guard-") and (ep.get("conditions") or {}).get("ready", True):
+                urls.extend(f"http://{a}:{port}" for a in ep.get("addresses", [])[:1])
+    return urls
 
 
 def read_cluster(allocatable):
@@ -232,7 +252,7 @@ class Run:
                 try:
                     if conn is None:
                         conn = http.client.HTTPConnection(u.hostname, u.port, timeout=REQUEST_TIMEOUT)
-                    conn.request("POST", path, body, {"Content-Type": "application/json"})
+                    conn.request("POST", path, body, {"Content-Type": "application/json", "X-Engine": self.p.get("engine", "pytorch")})
                     resp = conn.getresponse()
                     resp.read()
                     ok = resp.status == 200
@@ -368,12 +388,45 @@ class Run:
                                "pod_cpu": {k: round(sum(v) / len(v), 2) for k, v in pod_cpu.items()},
                                "node_avg": {k: round(sum(v) / len(v), 1) for k, v in node_avg.items()}})
 
+    def prepare_onnx(self):
+        """Ask every LLM Guard pod to load the ONNX engine and wait until all are ready (the first load downloads the
+        weights, about 740 MB). Returns an error text, or None."""
+        try:
+            urls = guard_pod_urls()
+        except Exception as e:
+            return f"could not list the LLM Guard pods: {str(e)[:80]}"
+        if not urls:
+            return "no LLM Guard pod found"
+        for u in urls:
+            try:
+                urllib.request.urlopen(urllib.request.Request(u + "/engine/onnx/load", b"{}", {"Content-Type": "application/json"}), timeout=5).read()
+            except Exception as e:
+                return f"could not ask {u} to load ONNX: {str(e)[:80]}"
+        deadline = time.time() + ONNX_LOAD_SECONDS
+        while time.time() < deadline and not self.stop.is_set():
+            states = []
+            for u in urls:
+                try:
+                    with urllib.request.urlopen(u + "/healthz", timeout=5) as r:
+                        states.append(json.load(r).get("engines", {}).get("onnx", "unknown"))
+                except Exception as e:
+                    states.append("unreachable")
+            failed = [s for s in states if s.startswith("failed")]
+            if failed:
+                return f"ONNX could not load on {len(failed)} pod(s): {failed[0][:120]}"
+            if all(s == "ready" for s in states):
+                return None
+            with self.lock:
+                self.reason = f"Loading ONNX on the LLM Guard pods ({sum(s == 'ready' for s in states)} of {len(urls)} ready)"
+            time.sleep(3)
+        return "ONNX did not become ready in time" if not self.stop.is_set() else "stopped while loading ONNX"
+
     def execute(self):
         p = self.p
         try:
             rng = random.Random(42)
             kinds = {"analyzer": "pii", "anonymizer": "pii", "guard_prompt": "inject", "guard_secrets": "secret"}
-            texts = {k: [make_text(rng, p["text_len"], p["sensitive_pct"], k) for _ in range(30)] for k in ("pii", "inject", "secret")}
+            texts = {k: [make_text(rng, p["text_len"], p["sensitive_pct"], k) for _ in range(300)] for k in ("pii", "inject", "secret")}
             for tid in p["targets"]:
                 if tid == "anonymizer":      # the anonymizer needs analyzer output: made once, before the clock starts
                     inputs = []
@@ -390,9 +443,15 @@ class Run:
         except Exception as e:
             self.finish("failed", f"could not prepare the test data: {str(e)[:100]}")
             return
+        if p["engine"] == "onnx" and any(t.startswith("guard") for t in p["targets"]):
+            err = self.prepare_onnx()
+            if err:
+                self.finish("failed", err)
+                return
         self.t0 = time.time()
         with self.lock:
             self.state = "running"
+            self.reason = ""
         n_steps, w0, w1 = p["steps"], p["workers_start"], p["workers_end"]
         plan = [{"n": i + 1, "workers": w0 if n_steps == 1 else round(w0 + (w1 - w0) * i / (n_steps - 1))} for i in range(n_steps)]
         threads = [threading.Thread(target=self.sampler, daemon=True), threading.Thread(target=self.watcher, daemon=True)]
@@ -438,7 +497,8 @@ def run_summary(v):
             "workers_start": p["workers_start"], "workers_end": p["workers_end"], "steps": p["steps"], "step_seconds": p["step_seconds"],
             "requests": sum(t["ok"] for t in v.get("totals", {}).values()), "peak_rps": round(max([x["rps"] for x in pts] or [0])),
             "max_p95": round(max([x["p95"] or 0 for x in pts] or [0])),
-            "node_pct": max([n.get("pct") or 0 for c in v.get("cpu", []) for n in c["nodes"].values()] or [0])}
+            "node_pct": max([n.get("pct") or 0 for c in v.get("cpu", []) for n in c["nodes"].values()] or [0]),
+            "engine": p.get("engine", "pytorch") if any(t.startswith("guard") for t in p["targets"]) else None}
 
 
 def since_filter(v, since):
@@ -551,7 +611,8 @@ class Bench:
                  "text_len": clamp(raw.get("text_len"), "text_len", DEFAULTS["text_len"]),
                  "sensitive_pct": clamp(raw.get("sensitive_pct"), "sensitive_pct", DEFAULTS["sensitive_pct"]),
                  "think_ms": clamp(raw.get("think_ms"), "think_ms", DEFAULTS["think_ms"]),
-                 "cpu_stop_pct": clamp(raw.get("cpu_stop_pct"), "cpu_stop_pct", DEFAULTS["cpu_stop_pct"])}
+                 "cpu_stop_pct": clamp(raw.get("cpu_stop_pct"), "cpu_stop_pct", DEFAULTS["cpu_stop_pct"]),
+                 "engine": raw.get("engine") if raw.get("engine") in ENGINES else "pytorch"}
             if p["steps"] * p["step_seconds"] > LIMITS["max_total_seconds"]:
                 return 400, {"error": f"a run is limited to {LIMITS['max_total_seconds']} seconds"}
             down = []
