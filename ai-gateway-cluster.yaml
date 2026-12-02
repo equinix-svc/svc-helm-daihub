@@ -257,8 +257,10 @@ data:
     import os
     import re
 
+    import time
+
     import torch
-    from fastapi import FastAPI
+    from fastapi import FastAPI, Request
     from llm_guard.input_scanners import PromptInjection, Secrets
     from llm_guard.input_scanners.prompt_injection import MatchType
 
@@ -266,10 +268,26 @@ data:
     POD = os.environ.get("HOSTNAME", "")
 
 
+    INFLIGHT = 0    # requests being handled by this pod right now (the middleware runs on one event loop, so no lock)
+
+
     @app.middleware("http")
-    async def served_by(request, call_next):    # the guardrail bench counts requests per pod from this header
-        response = await call_next(request)
+    async def served_by(request, call_next):
+        """Headers for the guardrail bench: which pod answered, how many requests this pod was handling when this one
+        arrived (X-Inflight), the time spent in the pod (X-Server-Ms) and the time the scan itself took (X-Service-Ms)."""
+        global INFLIGHT
+        INFLIGHT += 1
+        seen, t0 = INFLIGHT, time.perf_counter()
+        try:
+            response = await call_next(request)
+        finally:
+            INFLIGHT -= 1
         response.headers["X-Served-By"] = POD
+        response.headers["X-Inflight"] = str(seen)
+        response.headers["X-Server-Ms"] = f"{(time.perf_counter() - t0) * 1000:.1f}"
+        svc = getattr(request.state, "service_ms", None)
+        if svc is not None:
+            response.headers["X-Service-Ms"] = f"{svc:.1f}"
         return response
 
     # One thread per vCPU stalls at the thread barrier when another process holds a core; leave headroom.
@@ -310,22 +328,32 @@ data:
 
 
     @app.post("/scan/prompt")
-    def scan_prompt(payload: dict):
-        text = payload.get("text") or ""
-        if not text:
-            return {"block": False, "risk": 0.0, "reason": ""}
-        _, is_valid, risk = injection_scanner.scan(text)
-        block = (not is_valid) and has_signals(text)
-        return {"block": block, "risk": risk, "reason": f"prompt injection (risk {round(risk * 100)}%)" if block else ""}
+    def scan_prompt(payload: dict, request: Request):
+        t0 = time.perf_counter()
+        try:
+            text = payload.get("text") or ""
+            # A text is blocked only when the model flags it AND an injection phrase is present, so a text without any
+            # phrase can never be blocked: skip the model (the expensive part) for it.
+            if not text or not has_signals(text):
+                return {"block": False, "risk": 0.0, "reason": ""}
+            _, is_valid, risk = injection_scanner.scan(text)
+            block = not is_valid
+            return {"block": block, "risk": risk, "reason": f"prompt injection (risk {round(risk * 100)}%)" if block else ""}
+        finally:
+            request.state.service_ms = (time.perf_counter() - t0) * 1000
 
 
     @app.post("/scan/secrets")
-    def scan_secrets(payload: dict):
-        text = payload.get("text") or ""
-        if not text:
-            return {"found": False, "text": text}
-        sanitized, is_valid, _ = secrets_scanner.scan(text)
-        return {"found": not is_valid, "text": sanitized}
+    def scan_secrets(payload: dict, request: Request):
+        t0 = time.perf_counter()
+        try:
+            text = payload.get("text") or ""
+            if not text:
+                return {"found": False, "text": text}
+            sanitized, is_valid, _ = secrets_scanner.scan(text)
+            return {"found": not is_valid, "text": sanitized}
+        finally:
+            request.state.service_ms = (time.perf_counter() - t0) * 1000
   requirements.txt: |
     fastapi==0.115.6
     uvicorn==0.32.1

@@ -80,6 +80,17 @@ data:
             return default
 
 
+    def avg(values):
+        return round(sum(values) / len(values)) if values else None
+
+
+    def num(v):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
+
     def pct(sorted_values, p):
         if not sorted_values:
             return None
@@ -199,6 +210,8 @@ data:
             self.errors = {t[0]: {} for t in TARGETS}
             self.step_lat = {t[0]: [] for t in TARGETS}
             self.step_pods = {t[0]: {} for t in TARGETS}        # requests answered per pod in the current stage (only for services that name the pod)
+            self.qb = {t[0]: {} for t in TARGETS}               # second -> [(client ms, scan ms, in progress, pod)] from the response headers
+            self.podq = []                                      # {t, pods{pod: average requests in progress}}
             self.totals = {t[0]: [0, 0] for t in TARGETS}   # ok, failed
             self.allocatable = {}
             self.current = {t[0]: 0 for t in TARGETS}       # workers wanted now
@@ -226,7 +239,7 @@ data:
                     time.sleep(0.05)
                     continue
                 body = json.dumps(rng.choice(pool)).encode()
-                start, ok, who = time.perf_counter(), False, None
+                start, ok, who, svc, infl = time.perf_counter(), False, None, None, None
                 for attempt in (1, 2):
                     reused = conn is not None
                     try:
@@ -237,6 +250,7 @@ data:
                         resp.read()
                         ok = resp.status == 200
                         who = resp.getheader("X-Served-By")
+                        svc, infl = num(resp.getheader("X-Service-Ms")), num(resp.getheader("X-Inflight"))
                         break
                     except Exception:
                         try:
@@ -255,6 +269,8 @@ data:
                         self.step_lat[tid].append(ms)
                         if who:
                             self.step_pods[tid][who] = self.step_pods[tid].get(who, 0) + 1
+                        if svc is not None:
+                            self.qb[tid].setdefault(sec, []).append((ms, svc, infl, who))
                         self.totals[tid][0] += 1
                     else:
                         self.errors[tid][sec] = self.errors[tid].get(sec, 0) + 1
@@ -272,11 +288,21 @@ data:
                 if sec - 1 > last and sec >= 1:
                     last = sec - 1
                     with self.lock:
+                        in_progress = {}
                         for tid in self.p["targets"]:
                             lat = sorted(self.buckets[tid].pop(last, []))
                             err = self.errors[tid].pop(last, 0)
+                            qs = self.qb[tid].pop(last, [])
+                            wait = sorted(max(0.0, ms - svc) for ms, svc, _, _ in qs)
+                            scan = sorted(svc for _, svc, _, _ in qs)
+                            for _, _, infl, who in qs:
+                                if who and infl is not None:
+                                    in_progress.setdefault(who, []).append(infl)
                             self.series[tid].append({"t": last + 1, "rps": len(lat), "p50": pct(lat, 50), "p95": pct(lat, 95),
-                                                     "err": err, "workers": self.current[tid]})
+                                                     "err": err, "workers": self.current[tid],
+                                                     "wait95": pct(wait, 95) if wait else None, "svc50": pct(scan, 50) if scan else None})
+                        if in_progress:
+                            self.podq.append({"t": last + 1, "pods": {k: round(sum(v) / len(v), 1) for k, v in in_progress.items()}})
                         # more than half of the last 10 seconds failed
                         for tid in self.p["targets"]:
                             recent = self.series[tid][-10:]
@@ -333,7 +359,9 @@ data:
                 lat = sorted(self.step_lat[tid])
                 self.step_lat[tid] = []
                 rows[tid] = {"rps": round(sum(x["rps"] for x in pts) / len(pts), 1) if pts else 0, "p50": pct(lat, 50), "p95": pct(lat, 95),
-                             "p99": pct(lat, 99), "err": sum(x["err"] for x in self.series[tid] if t0 < x["t"] <= t1)}
+                             "p99": pct(lat, 99), "err": sum(x["err"] for x in self.series[tid] if t0 < x["t"] <= t1),
+                             "wait95": avg([x["wait95"] for x in pts if x.get("wait95") is not None]),
+                             "svc50": avg([x["svc50"] for x in pts if x.get("svc50") is not None])}
             with self.lock:
                 served = {tid: dict(self.step_pods[tid]) for tid in self.p["targets"] if self.step_pods[tid]}
                 self.step_pods = {t[0]: {} for t in TARGETS}
@@ -410,7 +438,7 @@ data:
             with self.lock:
                 return {"id": self.id, "state": self.state, "reason": self.reason, "params": self.p, "t": round(self.now(), 1) if self.state != "starting" else 0,
                         "series": {k: [x for x in v if x["t"] > since] for k, v in self.series.items() if k in self.p["targets"]},
-                        "cpu": [c for c in self.cpu if c["t"] > since], "steps": self.steps, "step_now": getattr(self, "step_now", None),
+                        "cpu": [c for c in self.cpu if c["t"] > since], "podq": [c for c in self.podq if c["t"] > since], "steps": self.steps, "step_now": getattr(self, "step_now", None),
                         "totals": {k: {"ok": v[0], "failed": v[1]} for k, v in self.totals.items() if k in self.p["targets"]},
                         "cpu_error": getattr(self, "cpu_error", "")}
 
@@ -430,6 +458,7 @@ data:
         out = dict(v)
         out["series"] = {k: [x for x in a if x["t"] > since] for k, a in v.get("series", {}).items()}
         out["cpu"] = [c for c in v.get("cpu", []) if c["t"] > since]
+        out["podq"] = [c for c in v.get("podq", []) if c["t"] > since]
         return out
 
 
@@ -788,6 +817,8 @@ data:
           <div class="cc"><div class="hd"><h3 title="p95: 95% of the requests were faster than this value and 1 in 20 was slower. Compare it with the first stage, when nothing waits: a p95 that keeps growing while requests per second stays flat means requests are queueing.">Latency p95 (ms)</h3></div><div class="cv"><canvas id="c_p95"></canvas></div><div class="legend" id="lg_p95"></div><div class="tip"></div></div>
           <div class="cc"><div class="hd"><h3 title="CPU used on each node, in percent of the node (all the pods on it, not only the guardrails). The red line is the limit of the Safety card. The run stops only when every node running a tested guardrail is above it.">CPU per node (%)</h3></div><div class="cv"><canvas id="c_node"></canvas></div><div class="legend" id="lg_node"></div><div class="tip"></div></div>
           <div class="cc"><div class="hd"><h3 title="CPU used by each guardrail pod, in cores (1 core = one fully busy CPU), from the Kubernetes metrics API (refreshed about every 15 s). The node of each pod is in the name. The dashed line is the total CPU of one node: a pod cannot go above it. Each curve is one pod; the colour family shows the guardrail. If the copies of a guardrail are far apart, the load is not shared evenly.">CPU per guardrail pod</h3></div><div class="cv"><canvas id="c_cpu"></canvas></div><div class="legend" id="lg_cpu"></div><div class="tip"></div></div>
+          <div class="cc" id="cwait" hidden><div class="hd"><h3 title="Waiting: the time a request spent in the network and in the queue of the pod, p95 (client time minus the scan time reported by the pod). Scan time: how long the scan itself took, p50. A waiting curve far above the scan curve means the requests queue instead of being computed.">Waiting in LLM Guard (ms)</h3></div><div class="cv"><canvas id="c_wait"></canvas></div><div class="legend" id="lg_wait"></div><div class="tip"></div></div>
+          <div class="cc" id="cinfl" hidden><div class="hd"><h3 title="Requests being handled by each LLM Guard pod at the moment a request arrived, averaged per second. A pod that stays high while the others are low gets more than its share.">Requests in progress per pod</h3></div><div class="cv"><canvas id="c_infl"></canvas></div><div class="legend" id="lg_infl"></div><div class="tip"></div></div>
         </div>
         <h3 class="sec">Ramp results</h3>
         <div class="table" id="tbl"><div class="empty">No run yet.</div></div>
@@ -881,9 +912,10 @@ data:
     // ---------------------------------------------------------------- data
     function merge(s) {
       if (s.state === "idle") { D = null; return; }
-      if (!D || s.id !== runId) { D = { series: {}, cpu: [] }; runId = s.id; lastT = 0; }
+      if (!D || s.id !== runId) { D = { series: {}, cpu: [], podq: [] }; runId = s.id; lastT = 0; }
       for (const k of Object.keys(s.series || {})) { const have = D.series[k] || [], from = have.length ? have[have.length - 1].t : 0; D.series[k] = have.concat(s.series[k].filter(x => x.t > from)); }
       { const from = D.cpu.length ? D.cpu[D.cpu.length - 1].t : -1; D.cpu = D.cpu.concat((s.cpu || []).filter(x => x.t > from)); }
+      { const from = D.podq.length ? D.podq[D.podq.length - 1].t : -1; D.podq = D.podq.concat((s.podq || []).filter(x => x.t > from)); }
       for (const k of ["state", "reason", "params", "steps", "step_now", "totals", "t", "cpu_error"]) D[k] = s[k];
       const t = Math.max(lastT, ...Object.values(D.series).map(a => a.length ? a[a.length - 1].t : 0), D.cpu.length ? D.cpu[D.cpu.length - 1].t : 0);
       lastT = t;
@@ -1004,17 +1036,30 @@ data:
           return { id: "pod_" + name, label: podLabel(m, k, podNames), color: podColor(m.el, k), pts: cpuS.filter(c => c.pods && c.pods[name]).map(c => [c.t, c.pods[name].cpu]) }; })
         : cfg.elements.filter(e => wanted.has(e.id)).map(e => ({ id: "cpu_" + e.id, label: e.label, color: col(e.id), pts: cpuS.map(c => [c.t, c.elements[e.id].cpu]) }));
       const allocCores = Math.max(0, ...cpuS.flatMap(c => Object.values(c.nodes || {}).map(n => n.alloc || (n.pct > 5 ? Math.round(n.cpu * 100 / n.pct) : 0))));
+      const guardT = tl.filter(t => ELOF[t.id] === "guard"), serS = D ? D.series : {};
+      const sw = guardT.flatMap(t => { const pts = (serS[t.id] || []).filter(p => p.wait95 != null);
+        return [{ id: "wait_" + t.id, label: t.label + ": waiting (p95)", color: col(t.id), pts: pts.map(p => [p.t, p.wait95]) },
+                { id: "scan_" + t.id, label: t.label + ": scan time (p50)", color: col(t.id), dash: true, pts: pts.map(p => [p.t, p.svc50 || 0]) }]; });
+      const qpods = (D && D.podq) || [], guardPods = podNames.filter(([k, m]) => m.el === "guard"), gseen = {};
+      const si = guardPods.map(([name, m]) => { const k = gseen[m.el] = (gseen[m.el] || 0) + 1;
+        return { id: "infl_" + name, label: podLabel(m, k, guardPods), color: podColor(m.el, k), pts: qpods.filter(c => c.pods[name] != null).map(c => [c.t, c.pods[name]]) }; });
+      const hasQ = sw.some(x => x.pts.length);
+      $("cwait").hidden = $("cinfl").hidden = !hasQ;
       const nodeNames = [...new Set(cpuS.flatMap(c => Object.keys(c.nodes || {})))].sort();
       const sn = nodeNames.map((n, i) => ({ id: "node_" + n, label: nodeShort(n), color: NODE_COLORS[i % NODE_COLORS.length], pts: cpuS.filter(c => c.nodes[n]).map(c => [c.t, c.nodes[n].pct || 0]) }));
       const steps = D ? (D.steps || []).map(s => ({ t0: s.t0, workers: s.workers })) : [];
       if (D && D.step_now && running) steps.push({ t0: D.step_now.t0, workers: D.step_now.workers });
       const uniq = steps.filter((s, i) => steps.findIndex(x => x.t0 === s.t0) === i);
       const xmax = D && D.params ? Math.min(480, D.params.steps * D.params.step_seconds) : 60, stage = D && D.params ? D.params.step_seconds : 30;
-      legend("lg_rps", sr); legend("lg_p95", sp); legend("lg_cpu", sc); legend("lg_node", sn);
+      legend("lg_rps", sr); legend("lg_p95", sp); legend("lg_cpu", sc); legend("lg_node", sn); legend("lg_wait", sw); legend("lg_infl", si);
       chart($("c_rps"), sr, { xmax, steps: uniq, stage, unit: "req/s", fmt: v => v + " req/s" });
       chart($("c_p95"), sp, { xmax, steps: uniq, stage, unit: "ms", fmt: v => Math.round(v) + " ms" });
       chart($("c_cpu"), sc, { xmax, steps: uniq, stage, unit: "cpu", ymax: allocCores || 0, limit: allocCores, limitLabel: allocCores ? allocCores + " cpu: max per node" : "", fmt: v => v.toFixed(2) + " cores" });
       chart($("c_node"), sn, { xmax, steps: uniq, stage, unit: "%", ymax: 100, limit: D && D.params ? D.params.cpu_stop_pct : 0, limitLabel: D && D.params ? "limit " + D.params.cpu_stop_pct + " %" : "", fmt: v => v.toFixed(1) + " %" });
+      if (hasQ) {
+        chart($("c_wait"), sw, { xmax, steps: uniq, stage, unit: "ms", fmt: v => Math.round(v) + " ms" });
+        chart($("c_infl"), si, { xmax, steps: uniq, stage, unit: "reqs", fmt: v => v.toFixed(1) });
+      }
       paintTotals();
       paintTable(tl, running);
       paintServed();
@@ -1125,6 +1170,9 @@ data:
         const sum = Object.values(tot).reduce((a, b) => a + b, 0);
         const all = podList(Object.entries(lastS.pods || {})).filter(([k, m]) => m.el === "guard"), idle = all.filter(([k]) => !tot[k]);
         if (sum && idle.length && idle.length < all.length) notes.push(`${idle.map(([k, m]) => podLabel(m, all.findIndex(a => a[0] === k) + 1, all)).join(", ")} answered no request in the last stage, while the other copies did. A connection stays on the copy it first reached.`); }
+      tl.filter(t => ELOF[t.id] === "guard").forEach(t => { const r = lastS.rows[t.id] || {};
+        if (r.wait95 != null && r.svc50 != null && r.wait95 > 3 * Math.max(r.svc50, 1) && r.wait95 > 500)
+          notes.push(`${t.label}: most of the latency is waiting in the pod (about ${r.wait95.toLocaleString()} ms waiting for a ${r.svc50.toLocaleString()} ms scan). More copies, or separate pods for the scans, help more than a faster model.`); });
       const node = Math.max(0, ...D.steps.map(s => s.node_pct || 0));
       if (node) notes.push(`Highest node CPU: ${node} % (limit ${D.params.cpu_stop_pct} %).`);
       box.innerHTML = rows.join("") + notes.map(n => `<div class="detail note">${esc(n)}</div>`).join("");
@@ -1153,7 +1201,7 @@ data:
       await loadRuns();
       if (location.hash.indexOf("#run=") === 0) await viewRun(+location.hash.slice(5));
       new ResizeObserver(() => paintAll()).observe($("charts"));
-      ["c_rps", "c_p95", "c_cpu", "c_node"].forEach(id => hover($(id)));
+      ["c_rps", "c_p95", "c_cpu", "c_node", "c_wait", "c_infl"].forEach(id => hover($(id)));
       poll();
     }
     init();

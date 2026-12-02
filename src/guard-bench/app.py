@@ -67,6 +67,17 @@ def clamp(value, key, default):
         return default
 
 
+def avg(values):
+    return round(sum(values) / len(values)) if values else None
+
+
+def num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
 def pct(sorted_values, p):
     if not sorted_values:
         return None
@@ -186,6 +197,8 @@ class Run:
         self.errors = {t[0]: {} for t in TARGETS}
         self.step_lat = {t[0]: [] for t in TARGETS}
         self.step_pods = {t[0]: {} for t in TARGETS}        # requests answered per pod in the current stage (only for services that name the pod)
+        self.qb = {t[0]: {} for t in TARGETS}               # second -> [(client ms, scan ms, in progress, pod)] from the response headers
+        self.podq = []                                      # {t, pods{pod: average requests in progress}}
         self.totals = {t[0]: [0, 0] for t in TARGETS}   # ok, failed
         self.allocatable = {}
         self.current = {t[0]: 0 for t in TARGETS}       # workers wanted now
@@ -213,7 +226,7 @@ class Run:
                 time.sleep(0.05)
                 continue
             body = json.dumps(rng.choice(pool)).encode()
-            start, ok, who = time.perf_counter(), False, None
+            start, ok, who, svc, infl = time.perf_counter(), False, None, None, None
             for attempt in (1, 2):
                 reused = conn is not None
                 try:
@@ -224,6 +237,7 @@ class Run:
                     resp.read()
                     ok = resp.status == 200
                     who = resp.getheader("X-Served-By")
+                    svc, infl = num(resp.getheader("X-Service-Ms")), num(resp.getheader("X-Inflight"))
                     break
                 except Exception:
                     try:
@@ -242,6 +256,8 @@ class Run:
                     self.step_lat[tid].append(ms)
                     if who:
                         self.step_pods[tid][who] = self.step_pods[tid].get(who, 0) + 1
+                    if svc is not None:
+                        self.qb[tid].setdefault(sec, []).append((ms, svc, infl, who))
                     self.totals[tid][0] += 1
                 else:
                     self.errors[tid][sec] = self.errors[tid].get(sec, 0) + 1
@@ -259,11 +275,21 @@ class Run:
             if sec - 1 > last and sec >= 1:
                 last = sec - 1
                 with self.lock:
+                    in_progress = {}
                     for tid in self.p["targets"]:
                         lat = sorted(self.buckets[tid].pop(last, []))
                         err = self.errors[tid].pop(last, 0)
+                        qs = self.qb[tid].pop(last, [])
+                        wait = sorted(max(0.0, ms - svc) for ms, svc, _, _ in qs)
+                        scan = sorted(svc for _, svc, _, _ in qs)
+                        for _, _, infl, who in qs:
+                            if who and infl is not None:
+                                in_progress.setdefault(who, []).append(infl)
                         self.series[tid].append({"t": last + 1, "rps": len(lat), "p50": pct(lat, 50), "p95": pct(lat, 95),
-                                                 "err": err, "workers": self.current[tid]})
+                                                 "err": err, "workers": self.current[tid],
+                                                 "wait95": pct(wait, 95) if wait else None, "svc50": pct(scan, 50) if scan else None})
+                    if in_progress:
+                        self.podq.append({"t": last + 1, "pods": {k: round(sum(v) / len(v), 1) for k, v in in_progress.items()}})
                     # more than half of the last 10 seconds failed
                     for tid in self.p["targets"]:
                         recent = self.series[tid][-10:]
@@ -320,7 +346,9 @@ class Run:
             lat = sorted(self.step_lat[tid])
             self.step_lat[tid] = []
             rows[tid] = {"rps": round(sum(x["rps"] for x in pts) / len(pts), 1) if pts else 0, "p50": pct(lat, 50), "p95": pct(lat, 95),
-                         "p99": pct(lat, 99), "err": sum(x["err"] for x in self.series[tid] if t0 < x["t"] <= t1)}
+                         "p99": pct(lat, 99), "err": sum(x["err"] for x in self.series[tid] if t0 < x["t"] <= t1),
+                         "wait95": avg([x["wait95"] for x in pts if x.get("wait95") is not None]),
+                         "svc50": avg([x["svc50"] for x in pts if x.get("svc50") is not None])}
         with self.lock:
             served = {tid: dict(self.step_pods[tid]) for tid in self.p["targets"] if self.step_pods[tid]}
             self.step_pods = {t[0]: {} for t in TARGETS}
@@ -397,7 +425,7 @@ class Run:
         with self.lock:
             return {"id": self.id, "state": self.state, "reason": self.reason, "params": self.p, "t": round(self.now(), 1) if self.state != "starting" else 0,
                     "series": {k: [x for x in v if x["t"] > since] for k, v in self.series.items() if k in self.p["targets"]},
-                    "cpu": [c for c in self.cpu if c["t"] > since], "steps": self.steps, "step_now": getattr(self, "step_now", None),
+                    "cpu": [c for c in self.cpu if c["t"] > since], "podq": [c for c in self.podq if c["t"] > since], "steps": self.steps, "step_now": getattr(self, "step_now", None),
                     "totals": {k: {"ok": v[0], "failed": v[1]} for k, v in self.totals.items() if k in self.p["targets"]},
                     "cpu_error": getattr(self, "cpu_error", "")}
 
@@ -417,6 +445,7 @@ def since_filter(v, since):
     out = dict(v)
     out["series"] = {k: [x for x in a if x["t"] > since] for k, a in v.get("series", {}).items()}
     out["cpu"] = [c for c in v.get("cpu", []) if c["t"] > since]
+    out["podq"] = [c for c in v.get("podq", []) if c["t"] > since]
     return out
 
 
