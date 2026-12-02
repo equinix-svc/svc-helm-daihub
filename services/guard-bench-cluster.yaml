@@ -909,7 +909,7 @@ data:
       const line = "#45474c", dim = "#a4a6ab";
       const L = 48, R = 10, T = 8, B = 20, pw = w - L - R, ph = h - T - B;
       const vis = series.filter(s => !hidden[s.id] && s.pts.length);
-      const xmax = Math.max(30, o.xmax || 0), ymax = niceMax(Math.max(o.limit ? o.limit * 1.1 : 0, ...vis.flatMap(s => s.pts.map(p => p[1]))) * 1.1) || 1;
+      const xmax = Math.max(30, o.xmax || 0), dmax = Math.max(0, ...vis.flatMap(s => s.pts.map(p => p[1]))), ymax = o.ymax && dmax <= o.ymax ? o.ymax : (niceMax(Math.max(o.limit ? o.limit * 1.1 : 0, dmax) * 1.1) || 1);
       const X = t => L + pw * t / xmax, Y = v => T + ph - ph * v / ymax;
       g.font = "11px Helvetica, Arial, sans-serif"; g.lineWidth = 1;
       for (let i = 0; i <= 4; i++) {
@@ -919,7 +919,7 @@ data:
       }
       if (o.unit) { g.fillStyle = "#c9c6cf"; g.textAlign = "right"; g.fillText("(" + o.unit + ")", L - 6, T + ph / 8 + 4); }
       if (o.limit) { g.strokeStyle = "#e5484d"; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(L, Y(o.limit)); g.lineTo(w - R, Y(o.limit)); g.stroke(); g.setLineDash([]);
-        if (o.limitLabel) { g.fillStyle = "#ff8f9a"; g.textAlign = "right"; g.fillText(o.limitLabel, w - R - 4, Y(o.limit) - 4); } }
+        if (o.limitLabel) { g.fillStyle = "#ff8f9a"; g.textAlign = "right"; g.fillText(o.limitLabel, w - R - 4, Y(o.limit) - T < 16 ? Y(o.limit) + 27 : Y(o.limit) - 4); } }
       const step = xmax <= 60 ? 10 : xmax <= 150 ? 20 : xmax <= 300 ? 60 : 120;
       g.textAlign = "center";
       for (let t = 0; t <= xmax; t += step) { g.fillStyle = dim; g.fillText(t + "s", X(t), h - 6); }
@@ -963,7 +963,7 @@ data:
 
     const NODE_COLORS = ["#b794f4", "#ffd166", "#4dd0c4", "#ff8fa3", "#9aa5b1"];
     const nodeShort = n => { const h = (n || "?").replace(/\..*$/, ""), m = h.match(/(\d+)$/); return m ? "node " + (+m[1]) : h; };
-    const podLabel = (m, k) => `${SHORT[m.el] || m.el} ${nodeShort(m.node)}.pod ${k}`;
+    const podLabel = (m, k) => `${SHORT[m.el] || m.el} - ${nodeShort(m.node)}/pod ${k}`;
     function podList(entries) {   // [[pod name, {el, node}], ...] -> unique pods, ordered by guardrail then name
       const order = cfg.elements.map(e => e.id), map = {};
       entries.forEach(([k, v]) => { map[k] = { el: v.el, node: v.node }; });
@@ -999,8 +999,8 @@ data:
       legend("lg_rps", sr); legend("lg_p95", sp); legend("lg_cpu", sc); legend("lg_node", sn);
       chart($("c_rps"), sr, { xmax, steps: uniq, stage, unit: "req/s", fmt: v => v + " req/s" });
       chart($("c_p95"), sp, { xmax, steps: uniq, stage, unit: "ms", fmt: v => Math.round(v) + " ms" });
-      chart($("c_cpu"), sc, { xmax, steps: uniq, stage, unit: "cpu", limit: allocCores, limitLabel: allocCores ? allocCores + " cpu: max per node" : "", fmt: v => v.toFixed(2) + " cores" });
-      chart($("c_node"), sn, { xmax, steps: uniq, stage, unit: "%", limit: D && D.params ? D.params.cpu_stop_pct : 0, limitLabel: D && D.params ? "stop limit " + D.params.cpu_stop_pct + " %" : "", fmt: v => v.toFixed(1) + " %" });
+      chart($("c_cpu"), sc, { xmax, steps: uniq, stage, unit: "cpu", ymax: allocCores || 0, limit: allocCores, limitLabel: allocCores ? allocCores + " cpu: max per node" : "", fmt: v => v.toFixed(2) + " cores" });
+      chart($("c_node"), sn, { xmax, steps: uniq, stage, unit: "%", ymax: 100, limit: D && D.params ? D.params.cpu_stop_pct : 0, limitLabel: D && D.params ? "stop limit " + D.params.cpu_stop_pct + " %" : "", fmt: v => v.toFixed(1) + " %" });
       paintTotals();
       paintTable(tl, running);
       verdict(tl, running);
