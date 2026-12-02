@@ -308,6 +308,7 @@ spec:
           env:
             - { name: HF_HOME, value: /data/hf }
             - { name: TORCH_NUM_THREADS, value: "4" }
+            - { name: PRELOAD_ENGINES, value: "onnx,onnx-int8" }     # loaded in the background after start; empty = on demand only
           ports: [{ containerPort: 8000 }]
           startupProbe:
             httpGet: { path: /healthz, port: 8000 }

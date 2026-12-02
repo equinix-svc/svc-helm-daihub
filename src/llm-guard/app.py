@@ -53,7 +53,7 @@ injection_scanner = PromptInjection(match_type=MatchType.SENTENCE)
 secrets_scanner = Secrets()
 
 # Three engines for the same model: PyTorch (loaded at start), ONNX Runtime and ONNX Runtime with int8 weights. The two ONNX
-# engines are loaded on demand (POST /engine/<name>/load), so a pod that never benchmarks them pays nothing. A request picks
+# engines are preloaded in the background after start (PRELOAD_ENGINES) and can also be loaded on demand (POST /engine/<name>/load). A request picks
 # one with the X-Engine header; without it GUARD_ENGINE. int8 is not a runtime: it is the same ONNX model with its weights
 # quantized (dynamic, per channel, matrix multiplications only: quantizing every weight made DeBERTa miss all injections)
 # and still runs on ONNX Runtime; the quantized file is made once and kept on the volume.
@@ -136,6 +136,22 @@ def start_engine(name):
             return
         ENGINES[name].update(state="loading", error="", note="")
     threading.Thread(target=_load_engine, args=(name,), daemon=True).start()
+
+
+def _preload():
+    """Load the ONNX engines in the background after start (one after the other), so a benchmark finds them ready.
+    The pod serves PyTorch requests meanwhile. PRELOAD_ENGINES is a comma list (empty = load on demand only)."""
+    for name in [n.strip() for n in os.environ.get("PRELOAD_ENGINES", "onnx,onnx-int8").split(",")]:
+        if name not in ("onnx", "onnx-int8"):
+            continue
+        with _onnx_lock:
+            if ENGINES[name]["state"] in ("loading", "ready"):
+                continue
+            ENGINES[name].update(state="loading", error="", note="")
+        _load_engine(name)
+
+
+threading.Thread(target=_preload, daemon=True).start()
 
 
 def pick_scanner(request: Request):

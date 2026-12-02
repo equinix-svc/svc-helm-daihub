@@ -109,13 +109,13 @@
   <aside>
     <div class="card first"><h2>Guardrails</h2><div class="checks" id="targets"></div>
       <div class="lead" style="margin-top:12px" title="How LLM Guard runs the prompt-injection model: PyTorch (today), ONNX Runtime (same model, other runtime) or ONNX Runtime with int8 weights. An ONNX engine is loaded in the pods when a run starts; the first time that downloads about 740 MB, and int8 also makes the quantized file, which can take a few minutes.">LLM Guard engine</div>
-      <div class="chips" id="engines"><button class="chip on" type="button" data-engine="pytorch" title="PyTorch, the engine LLM Guard uses today.">PyTorch</button><button class="chip" type="button" data-engine="onnx" title="ONNX Runtime, same model. Loaded on the LLM Guard pods when the run starts.">ONNX</button><button class="chip" type="button" data-engine="onnx-int8" title="ONNX Runtime with the weights quantized to 8-bit integers (smaller and usually faster, a little less exact). The pods make the quantized file the first time, which takes a few minutes, and keep it.">ONNX int8</button></div></div>
+      <div class="chips" id="engines"><button class="chip on" type="button" data-engine="pytorch" title="PyTorch, the engine LLM Guard uses today.">PyTorch</button><button class="chip" type="button" data-engine="onnx" title="ONNX Runtime, same model. Loaded on the LLM Guard pods when the run starts.">ONNX</button><button class="chip" type="button" data-engine="onnx-int8" title="ONNX Runtime with the weights quantized to 8-bit integers (smaller and usually faster, a little less exact). The pods make the quantized file the first time, which takes a few minutes, and keep it.">ONNX-int8</button></div></div>
     <div class="card">
       <h2>Load</h2>
       <div class="lead">Preset</div>
       <div class="chips" id="presets">
         <button class="chip" type="button" data-preset="smoke" title="Smoke: a quick check that every guardrail answers (2 users, 15 s).">Smoke</button>
-        <button class="chip" type="button" data-preset="ramp" title="Ramp: the load rises stage by stage (1 to 16 users, 5 stages of 30 s) to find the point where a guardrail stops scaling.">Ramp</button>
+        <button class="chip" type="button" data-preset="ramp" title="Ramp: the load rises stage by stage (1 to 16 users, 5 stages of 20 s) to find the point where a guardrail stops scaling.">Ramp</button>
         <button class="chip" type="button" data-preset="soak" title="Soak: a steady moderate load (8 users, 50 ms pause, 60 s) to see if latency or CPU drift. A run is limited to 8 minutes.">Soak</button>
       </div>
       <div class="field"><label title="A user is a virtual user: it sends a request, waits for the answer, then sends the next one. 8 users means 8 requests in flight at the same time on each selected guardrail. Users are not pods.">Users, first stage <span class="val" id="v_workers_start"></span></label><input type="range" id="workers_start"></div>
@@ -170,12 +170,12 @@ const API = "api/";
 let cfg = null, D = null, hidden = {}, sel = {}, lastT = 0, runId = 0, timer = null, viewing = null, runs = [], prevState = null;
 const PRESETS = {
   smoke: { workers_start: 2, workers_end: 2, steps: 1, step_seconds: 15, text_len: 300, sensitive_pct: 40, think_ms: 0 },
-  ramp: { workers_start: 1, workers_end: 16, steps: 5, step_seconds: 30, text_len: 400, sensitive_pct: 40, think_ms: 0 },
+  ramp: { workers_start: 1, workers_end: 16, steps: 5, step_seconds: 20, text_len: 400, sensitive_pct: 40, think_ms: 0 },
   soak: { workers_start: 8, workers_end: 8, steps: 1, step_seconds: 60, text_len: 400, sensitive_pct: 40, think_ms: 50 },
 };
 const SLIDERS = { workers_start: "workers", workers_end: "workers", steps: "steps", step_seconds: "step_seconds", think_ms: "think_ms", text_len: "text_len", sensitive_pct: "sensitive_pct", cpu_stop_pct: "cpu_stop_pct" };
 let engine = "pytorch";
-const ENGINE_LABEL = { pytorch: "PyTorch", onnx: "ONNX", "onnx-int8": "ONNX int8" };
+const ENGINE_LABEL = { pytorch: "PyTorch", onnx: "ONNX", "onnx-int8": "ONNX-int8" };
 const plural = n => n === 1 ? "user" : "users";
 
 function params() {

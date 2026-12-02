@@ -40,13 +40,13 @@ GATEWAY = os.environ.get("GATEWAY_URL", "http://ai-litellm:4000")
 
 # id, label, service, path, health path
 TARGETS = [
-    ("analyzer", "Presidio analyzer", "analyzer", "/analyze", "/health"),
-    ("anonymizer", "Presidio anonymizer", "anonymizer", "/anonymize", "/health"),
-    ("guard_prompt", "LLM Guard: prompt injection", "guard", "/scan/prompt", "/healthz"),
-    ("guard_secrets", "LLM Guard: secrets", "guard", "/scan/secrets", "/healthz"),
+    ("analyzer", "Presidio analyzer (spaCy model)", "analyzer", "/analyze", "/health"),
+    ("anonymizer", "Presidio anonymizer (no model)", "anonymizer", "/anonymize", "/health"),
+    ("guard_prompt", "LLM Guard: prompt injection (DeBERTa v3 protectAI)", "guard", "/scan/prompt", "/healthz"),
+    ("guard_secrets", "LLM Guard: secrets (detect-secrets)", "guard", "/scan/secrets", "/healthz"),
 ]
 ENGINES = ('pytorch', 'onnx', 'onnx-int8')    # LLM Guard prompt-injection engines the bench can ask for (X-Engine header)
-ENGINE_LABEL = {'pytorch': 'PyTorch', 'onnx': 'ONNX', 'onnx-int8': 'ONNX int8'}
+ENGINE_LABEL = {'pytorch': 'PyTorch', 'onnx': 'ONNX', 'onnx-int8': 'ONNX-int8'}
 ONNX_LOAD_SECONDS = 300         # time allowed for an ONNX engine to download and load on every pod (int8 also quantizes the first time)
 INT8_LOAD_SECONDS = 900
 NODE_CEILING = 95   # percent: one node above this stops the run, whatever the other nodes do
@@ -56,7 +56,7 @@ ELEMENTS = [("analyzer", "Presidio analyzer", "presidio-analyzer-"), ("anonymize
 
 LIMITS = {"workers": [1, 32], "steps": [1, 8], "step_seconds": [10, 60], "text_len": [50, 2000], "sensitive_pct": [0, 100],
           "think_ms": [0, 500], "cpu_stop_pct": [50, 95], "max_total_seconds": 480, "cooldown_seconds": 30}
-DEFAULTS = {"targets": [t[0] for t in TARGETS], "workers_start": 1, "workers_end": 16, "steps": 5, "step_seconds": 30,
+DEFAULTS = {"targets": ["guard_prompt", "guard_secrets"], "workers_start": 1, "workers_end": 16, "steps": 5, "step_seconds": 20,
             "text_len": 400, "sensitive_pct": 40, "think_ms": 0, "cpu_stop_pct": 70}
 REQUEST_TIMEOUT = 30
 DATA_DIR = os.environ.get("DATA_DIR", "/data/runs")
