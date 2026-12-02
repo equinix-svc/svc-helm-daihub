@@ -270,7 +270,7 @@ client -> Traefik :80/:443 -> LiteLLM (ai-litellm:4000)
 
 | Feature | Behaviour |
 |---|---|
-| Guardrails | LiteLLM loads two custom modules from a ConfigMap (`llm_guard_guardrail.py`, `rag_augment.py`) and uses its native Presidio integration. |
+| Guardrails | LiteLLM loads three custom modules from a ConfigMap (`llm_guard_guardrail.py`, `rag_augment.py`, `identity_tags.py`) and uses its native Presidio integration. `identity_tags.py` runs first and sets `app_name` (`<HUB_NAME>-<team, else key alias>`, from the authenticated key) and `app_user` (the request's `user`, else the key's user) in the request metadata, which the `panw_prisma_airs` guardrail forwards to Prisma AIRS. |
 | Injection gate | DeBERTa must flag the text and explicit injection wording must be present before a request is blocked, to avoid false positives on ordinary instructions. |
 | RAG | Opt-in per request with `"guardrails": ["rag-augment"]`. Documents (`.txt`, `.md`) go in bucket `rag-docs` and are ingested into Qdrant collection `knowledge-base`. |
 | Config source | Both stack files are generated from `ai-gateway.yaml.in` and `src/` by `scripts/build.py`. |

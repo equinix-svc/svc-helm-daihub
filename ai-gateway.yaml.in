@@ -432,6 +432,8 @@ data:
     @@FILE src/litellm/llm_guard_guardrail.py@@
   rag_augment.py: |
     @@FILE src/litellm/rag_augment.py@@
+  identity_tags.py: |
+    @@FILE src/litellm/identity_tags.py@@
 ---
 # LiteLLM is the only service exposed outside the cluster (Traefik, any host name).
 apiVersion: networking.k8s.io/v1

@@ -35,5 +35,6 @@ volumes:
 volumeMounts:
   - { name: guardrails, mountPath: /etc/litellm/llm_guard_guardrail.py, subPath: llm_guard_guardrail.py }
   - { name: guardrails, mountPath: /etc/litellm/rag_augment.py, subPath: rag_augment.py }
+  - { name: guardrails, mountPath: /etc/litellm/identity_tags.py, subPath: identity_tags.py }
 proxy_config:
   @@FILE src/litellm/config.yaml@@

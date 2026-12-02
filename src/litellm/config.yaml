@@ -18,7 +18,13 @@ model_list:
       api_key: os.environ/GEMINI_API_KEY
 
 guardrails:
-  # Order matters: RAG sees the original prompt, LLM Guard blocks injections and redacts secrets, then Presidio masks PII.
+  # Order matters: identity tags first (they feed Prisma AIRS), RAG sees the original prompt, LLM Guard blocks injections and
+  # redacts secrets, then Presidio masks PII.
+  - guardrail_name: identity-tags
+    litellm_params:
+      guardrail: identity_tags.IdentityTagsGuardrail
+      mode: pre_call
+      default_on: true
   - guardrail_name: rag-augment
     litellm_params:
       guardrail: rag_augment.RagAugmentGuardrail
