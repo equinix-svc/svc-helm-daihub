@@ -632,6 +632,13 @@ data:
       .card.first { border-top:0; }
       .card h2 { margin:0 0 10px; font-size:18px; font-weight:500; display:flex; align-items:center; gap:12px; }
       .card h2::before { content:""; width:20px; height:20px; border:2px solid #cfd0d3; border-radius:3px 3px 0 0; border-bottom-width:5px; flex:none; }
+      aside[hidden] { display:none; } aside.right { width:300px; border-left:1px solid var(--side-line); }
+      aside.right .detail { margin-left:0; }
+      .checks { display:flex; flex-direction:column; gap:2px; margin:2px 0 6px 32px; }
+      .checks label { display:flex; align-items:center; gap:9px; font-size:13px; padding:4px 0; cursor:pointer; color:var(--side-text); }
+      .checks input { accent-color:var(--green); width:15px; height:15px; margin:0; cursor:pointer; }
+      .checks input:disabled { cursor:default; } .checks label:has(input:disabled) { opacity:.5; cursor:default; }
+      .checks i { width:14px; height:3px; display:inline-block; flex:none; }
       .chips { display:flex; flex-wrap:wrap; gap:6px; margin:2px 0 6px 32px; align-items:center; }
       .chip { background:var(--chip); color:#e6e6e6; font-size:12px; padding:3px 9px; border-radius:2px; }
       button.chip { border:0; font:inherit; font-size:12px; cursor:pointer; display:inline-flex; align-items:center; gap:7px; }
@@ -699,7 +706,7 @@ data:
     <div class="top2"><label class="crumb" title="Every finished run is saved. The newest one opens by itself; pick an older one to look at it.">Run <select id="runsel"><option value="">Latest run</option></select></label><span class="crumb" id="reason"></span><span class="grow"></span><span class="crumb" id="totals"></span></div>
     <div class="wrap">
       <aside>
-        <div class="card first"><h2>Guardrails</h2><div class="chips" id="targets"></div></div>
+        <div class="card first"><h2>Guardrails</h2><div class="checks" id="targets"></div></div>
         <div class="card">
           <h2>Load</h2>
           <div class="lead">Preset</div>
@@ -727,7 +734,6 @@ data:
           <button class="btn" id="stop" type="button" disabled>Stop</button>
           <div class="msg" id="msg"></div>
         </div>
-        <div class="card" id="verdictCard" hidden><h2>Reading the result</h2><div id="verdict"></div></div>
         <div class="card"><div class="detail note" style="margin:0">Everyone with the link can watch. Starting a run asks for the admin login. Test texts are synthetic. The run stops by itself on a busy node, failing guardrails or a silent gateway.</div></div>
       </aside>
       <main>
@@ -740,6 +746,9 @@ data:
         <h3 class="sec">Ramp results</h3>
         <div class="table" id="tbl"><div class="empty">No run yet.</div></div>
       </main>
+      <aside class="right" id="rightpanel" hidden>
+        <div class="card first" id="verdictCard"><h2>Reading the result</h2><div id="verdict"></div></div>
+      </aside>
     </div>
     <script>
     "use strict";
@@ -970,7 +979,7 @@ data:
 
     // ---------------------------------------------------------------- reading the result
     function verdict(tl, running) {
-      const card = $("verdictCard"), box = $("verdict");
+      const card = $("rightpanel"), box = $("verdict");
       if (!D || !D.steps || !D.steps.length) { card.hidden = true; return; }
       card.hidden = false;
       if (D.steps.length < 2) { box.innerHTML = '<div class="detail note">' + (running ? "Needs at least two finished stages." : "Run at least two ramp stages for advice.") + "</div>"; return; }
@@ -1006,9 +1015,9 @@ data:
       const T = $("targets");
       cfg.targets.forEach(t => {
         sel[t.id] = cfg.defaults.targets.includes(t.id);
-        const b = document.createElement("button"); b.type = "button"; b.className = "chip" + (sel[t.id] ? " sel" : "");
-        b.innerHTML = `<i style="background:${col(t.id)}"></i>${esc(t.label)}`;
-        b.onclick = () => { sel[t.id] = !sel[t.id]; b.classList.toggle("sel", sel[t.id]); refreshTotal(); };
+        const b = document.createElement("label");
+        b.innerHTML = `<input type="checkbox"${sel[t.id] ? " checked" : ""}><i style="background:${col(t.id)}"></i>${esc(t.label)}`;
+        b.firstChild.onchange = e => { sel[t.id] = e.target.checked; refreshTotal(); };
         T.appendChild(b);
       });
       for (const [id, lim] of Object.entries(SLIDERS)) {
@@ -1135,5 +1144,5 @@ spec:
   rules:
     - http:
         paths:
-          - { path: /guardrails/api/run, pathType: Prefix, backend: { service: { name: guard-bench, port: { number: 8080 } } } }
-          - { path: /guardrails/api/stop, pathType: Prefix, backend: { service: { name: guard-bench, port: { number: 8080 } } } }
+          - { path: /guardrails/api/run, pathType: Exact, backend: { service: { name: guard-bench, port: { number: 8080 } } } }
+          - { path: /guardrails/api/stop, pathType: Exact, backend: { service: { name: guard-bench, port: { number: 8080 } } } }

@@ -124,5 +124,5 @@ spec:
   rules:
     - http:
         paths:
-          - { path: /guardrails/api/run, pathType: Prefix, backend: { service: { name: guard-bench, port: { number: 8080 } } } }
-          - { path: /guardrails/api/stop, pathType: Prefix, backend: { service: { name: guard-bench, port: { number: 8080 } } } }
+          - { path: /guardrails/api/run, pathType: Exact, backend: { service: { name: guard-bench, port: { number: 8080 } } } }
+          - { path: /guardrails/api/stop, pathType: Exact, backend: { service: { name: guard-bench, port: { number: 8080 } } } }
