@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""build.py - assemble ai-gateway.yaml (single node) and ai-gateway-cluster.yaml (cluster) from ai-gateway.yaml.in.
+"""build.py - assemble ai-gateway.yaml (single node) and ai-gateway-cluster.yaml (cluster) from ai-gateway.yaml.in, and the
+optional services under services/ (guard-bench.yaml and guard-bench-cluster.yaml) from their .yaml.in templates.
 
 A line holding only one of these markers is processed, here and in included files:
   @@FILE path@@          replaced by that file's lines, indented like the marker (includes may nest)
@@ -12,7 +13,11 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-OUTPUTS = {"single": "ai-gateway.yaml", "cluster": "ai-gateway-cluster.yaml"}
+# template -> {mode: output file}
+BUILDS = {
+    "ai-gateway.yaml.in": {"single": "ai-gateway.yaml", "cluster": "ai-gateway-cluster.yaml"},
+    "services/guard-bench.yaml.in": {"single": "services/guard-bench.yaml", "cluster": "services/guard-bench-cluster.yaml"},
+}
 FILE = re.compile(r"^(\s*)@@FILE (\S+)@@\s*$")
 SPREAD = re.compile(r"^(\s*)@@SPREAD (\S+)@@\s*$")
 BLOCK = re.compile(r"^\s*@@(SINGLE|CLUSTER|END)\s*$")
@@ -60,7 +65,8 @@ def expand(text: str, mode: str, seen: tuple = ()) -> str:
 
 
 if __name__ == "__main__":
-    template = (ROOT / "ai-gateway.yaml.in").read_text()
-    for mode, name in OUTPUTS.items():
-        (ROOT / name).write_text(expand(template, mode))
-        print(f"wrote {name}")
+    for template_name, outputs in BUILDS.items():
+        template = (ROOT / template_name).read_text()
+        for mode, name in outputs.items():
+            (ROOT / name).write_text(expand(template, mode))
+            print(f"wrote {name}")

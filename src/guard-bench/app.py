@@ -7,6 +7,9 @@ gets too busy, the guardrails fail, or the gateway stops answering. Standard lib
 GET  <BASE>/            the page
 GET  <BASE>/api/config  limits, targets and defaults
 GET  <BASE>/api/status  state and the time series of the last run (?since=<second> returns only the new points)
+GET  <BASE>/api/runs    the saved runs, newest first
+GET  <BASE>/api/runs/<id>  one saved run, as JSON
+Every finished run is written to DATA_DIR as one JSON file; the newest one is loaded again when the service starts.
 POST <BASE>/api/run     start a run (the Ingress asks for the admin login on this path and on /api/stop)
 POST <BASE>/api/stop    stop the run
 """
@@ -51,6 +54,8 @@ LIMITS = {"workers": [1, 32], "steps": [1, 8], "step_seconds": [10, 60], "text_l
 DEFAULTS = {"targets": [t[0] for t in TARGETS], "workers_start": 1, "workers_end": 16, "steps": 5, "step_seconds": 30,
             "text_len": 400, "sensitive_pct": 40, "think_ms": 0, "cpu_stop_pct": 70}
 REQUEST_TIMEOUT = 30
+DATA_DIR = os.environ.get("DATA_DIR", "/data/runs")
+KEEP_RUNS = 50
 
 
 def clamp(value, key, default):
@@ -353,9 +358,104 @@ class Run:
                     "cpu_error": getattr(self, "cpu_error", "")}
 
 
+def run_summary(v):
+    """One line of information about a finished run, for the list."""
+    pts = [p for a in v.get("series", {}).values() for p in a]
+    p = v["params"]
+    return {"id": v["id"], "started": v["id"] / 1000.0, "state": v["state"], "reason": v.get("reason", ""), "targets": p["targets"],
+            "workers_start": p["workers_start"], "workers_end": p["workers_end"], "steps": p["steps"], "step_seconds": p["step_seconds"],
+            "requests": sum(t["ok"] for t in v.get("totals", {}).values()), "peak_rps": round(max([x["rps"] for x in pts] or [0])),
+            "max_p95": round(max([x["p95"] or 0 for x in pts] or [0])),
+            "node_pct": max([n.get("pct") or 0 for c in v.get("cpu", []) for n in c["nodes"].values()] or [0])}
+
+
+def since_filter(v, since):
+    out = dict(v)
+    out["series"] = {k: [x for x in a if x["t"] > since] for k, a in v.get("series", {}).items()}
+    out["cpu"] = [c for c in v.get("cpu", []) if c["t"] > since]
+    return out
+
+
+class Store:
+    """The finished runs, one JSON file each in DATA_DIR (a volume), so they survive a restart or an update of the page.
+    A file dropped into the folder shows up in the list by itself."""
+
+    def __init__(self):
+        self.lock, self.files, self.index, self.mtime, self.cache = threading.Lock(), {}, {}, None, (None, None)
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+        except OSError:
+            pass
+        self.refresh()
+
+    def refresh(self):
+        try:
+            mtime = os.stat(DATA_DIR).st_mtime_ns
+            if mtime == self.mtime:
+                return
+            names = [n for n in sorted(os.listdir(DATA_DIR)) if n.endswith(".json")]
+        except OSError:
+            return
+        with self.lock:
+            self.mtime = mtime
+            known = set(self.files.values())
+            for name in names:
+                if name in known:
+                    continue
+                try:
+                    with open(os.path.join(DATA_DIR, name)) as f:
+                        v = json.load(f)
+                    self.files[v["id"]], self.index[v["id"]] = name, run_summary(v)
+                except Exception:
+                    pass
+            for rid in [k for k, n in self.files.items() if n not in names]:     # a file taken away leaves the list
+                self.files.pop(rid), self.index.pop(rid, None)
+
+    def save(self, v):
+        rid = v["id"]
+        name = f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime(rid / 1000))}-{rid}.json"
+        tmp = os.path.join(DATA_DIR, name + ".tmp")
+        with open(tmp, "w") as f:
+            json.dump(v, f)
+        os.replace(tmp, os.path.join(DATA_DIR, name))
+        with self.lock:
+            self.files[rid], self.index[rid] = name, run_summary(v)
+            for old in sorted(self.files)[:-KEEP_RUNS]:       # keep the newest runs only
+                try:
+                    os.remove(os.path.join(DATA_DIR, self.files.pop(old)))
+                except OSError:
+                    self.files.pop(old, None)
+                self.index.pop(old, None)
+        self.mtime = None
+
+    def listing(self):
+        self.refresh()
+        with self.lock:
+            return [self.index[k] for k in sorted(self.index, reverse=True)]
+
+    def read(self, rid):
+        with self.lock:
+            name = self.files.get(rid)
+        if not name:
+            return None
+        with open(os.path.join(DATA_DIR, name)) as f:
+            return json.load(f)
+
+    def latest(self):
+        self.refresh()
+        with self.lock:
+            rid = max(self.files) if self.files else None
+        if rid is None:
+            return None
+        if self.cache[0] != rid:
+            self.cache = (rid, self.read(rid))
+        return self.cache[1]
+
+
 class Bench:
     def __init__(self):
         self.run, self.lock, self.ended = None, threading.Lock(), 0
+        self.store = Store()
 
     def running(self):
         return self.run is not None and self.run.state in ("starting", "running")
@@ -397,6 +497,18 @@ class Bench:
     def _go(self, run):
         run.execute()
         self.ended = time.time()
+        v = run.view(0)
+        if v["steps"] or v["state"] in ("done", "stopped", "aborted"):
+            try:
+                self.store.save(v)
+            except Exception:
+                pass
+
+    def status(self, since):
+        if self.run is not None:
+            return self.run.view(since)
+        last = self.store.latest()                        # the last saved run, shown until a new one starts
+        return since_filter(last, since) if last else {"state": "idle"}
 
     def stop(self):
         if self.running():
@@ -440,14 +552,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"limits": LIMITS, "defaults": DEFAULTS, "targets": [{"id": t[0], "label": t[1]} for t in TARGETS],
                                     "elements": [{"id": e[0], "label": e[1]} for e in ELEMENTS]})
         if path == "/api/status":
-            run = BENCH.run
-            if run is None:
-                return self._send(200, {"state": "idle"})
             try:
                 since = float(q.get("since", ["0"])[0])
             except ValueError:
                 since = 0
-            return self._send(200, run.view(since))
+            return self._send(200, BENCH.status(since))
+        if path == "/api/runs":
+            return self._send(200, {"runs": BENCH.store.listing()})
+        if path.startswith("/api/runs/"):
+            try:
+                v = BENCH.store.read(int(path[len("/api/runs/"):]))
+            except ValueError:
+                v = None
+            return self._send(200, v) if v else self._send(404, {"error": "no such run"})
         self._send(404, {"error": "not found"})
 
     def do_POST(self):

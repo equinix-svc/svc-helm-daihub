@@ -23,6 +23,7 @@
   .grow { flex:1; }
   .top2 { background:var(--bar); border-bottom:1px solid var(--line); display:flex; align-items:center; gap:22px; padding:0 20px; height:40px; flex:none; font-size:13px; white-space:nowrap; overflow:hidden; }
   .top2 .crumb { overflow:hidden; text-overflow:ellipsis; } .top2 .bad { color:var(--red-dark); } .top2 .warn { color:#a86100; }
+  .top2 select { font:13px var(--font); color:var(--bar-text); background:#fff; border:1px solid #cfcfcf; border-radius:3px; padding:4px 8px; margin-left:6px; max-width:520px; cursor:pointer; }
   .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#9a9a9a; margin-right:7px; vertical-align:middle; }
   .dot.ok { background:var(--green); } .dot.bad { background:var(--red); } .dot.warn { background:var(--orange); }
   .wrap { flex:1; display:flex; min-height:0; }
@@ -95,7 +96,7 @@
   <span class="grow"></span>
   <span class="crumb"><span class="dot" id="dot"></span><b id="status">Connecting...</b></span>
 </div>
-<div class="top2"><span class="crumb" id="reason"></span><span class="grow"></span><span class="crumb" id="totals"></span></div>
+<div class="top2"><label class="crumb" title="Every finished run is saved. The newest one opens by itself; pick an older one to look at it.">Run <select id="runsel"><option value="">Latest run</option></select></label><span class="crumb" id="reason"></span><span class="grow"></span><span class="crumb" id="totals"></span></div>
 <div class="wrap">
   <aside>
     <div class="card first"><h2>Guardrails</h2><div class="chips" id="targets"></div></div>
@@ -148,7 +149,7 @@ const col = id => COLORS[id];
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const API = "api/";
-let cfg = null, D = null, hidden = {}, sel = {}, lastT = 0, runId = 0, timer = null;
+let cfg = null, D = null, hidden = {}, sel = {}, lastT = 0, runId = 0, timer = null, viewing = null, runs = [], prevState = null;
 const PRESETS = {
   smoke: { workers_start: 2, workers_end: 2, steps: 1, step_seconds: 15, text_len: 300, sensitive_pct: 40, think_ms: 0 },
   ramp: { workers_start: 1, workers_end: 16, steps: 5, step_seconds: 30, text_len: 400, sensitive_pct: 40, think_ms: 0 },
@@ -190,6 +191,35 @@ $("stop").onclick = async () => { await post("stop"); poll(); };
 $("refresh").onclick = () => poll();
 document.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => applyPreset(b.dataset.preset));
 
+// ---------------------------------------------------------------- saved runs
+const fmtDate = ms => new Date(ms).toLocaleString(undefined, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+function describe(r) {
+  const u = r.workers_start === r.workers_end ? r.workers_start : r.workers_start + " to " + r.workers_end;
+  return `${fmtDate(r.started * 1000)} · ${u} ${plural(r.workers_end)} · ${r.targets.length} guardrail${r.targets.length === 1 ? "" : "s"} · ${r.state}`;
+}
+async function loadRuns() {
+  try { runs = (await (await fetch(API + "runs", { cache: "no-store" })).json()).runs || []; } catch (e) { return; }
+  const sel = $("runsel"); sel.innerHTML = "";
+  sel.add(new Option(runs.length ? "Latest run · " + fmtDate(runs[0].started * 1000) : "Latest run", ""));
+  if (runs.length) { const g = document.createElement("optgroup"); g.label = "Saved runs"; runs.forEach(r => g.appendChild(new Option(describe(r), String(r.id)))); sel.appendChild(g); }
+  sel.value = viewing ? String(viewing) : "";
+}
+async function viewRun(id) {
+  let s = null;
+  try { const r = await fetch(API + "runs/" + id, { cache: "no-store" }); if (r.ok) s = await r.json(); } catch (e) {}
+  if (!s) { backToLive(); return; }
+  viewing = id; D = null; runId = 0; lastT = 0; merge(s);
+  $("runsel").value = String(id);
+  try { history.replaceState(null, "", "#run=" + id); } catch (e) {}
+  paintAll();
+}
+function backToLive() {
+  viewing = null; D = null; runId = 0; lastT = 0; prevState = null; $("runsel").value = "";
+  try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+  poll();
+}
+$("runsel").onchange = () => { const v = $("runsel").value; if (v) viewRun(+v); else backToLive(); };
+
 // ---------------------------------------------------------------- data
 function merge(s) {
   if (s.state === "idle") { D = null; return; }
@@ -206,9 +236,15 @@ async function poll() {
   try {
     const r = await fetch(API + "status?since=" + lastT, { cache: "no-store" });
     const s = await r.json();
+    if (viewing) {
+      if (s.state === "running" || s.state === "starting") { viewing = null; D = null; runId = 0; lastT = 0; $("runsel").value = ""; try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} }
+      else { if (s.id && !runs.some(x => x.id === s.id)) loadRuns(); timer = setTimeout(poll, 5000); return; }
+    }
     if (s.id && s.id !== runId) { lastT = 0; runId = s.id; D = null; merge(await (await fetch(API + "status?since=0", { cache: "no-store" })).json()); }
     else merge(s);
     again = D && (D.state === "running" || D.state === "starting") ? 1000 : 5000;
+    if (prevState && (prevState === "running" || prevState === "starting") && D && D.state !== prevState) loadRuns();
+    prevState = D ? D.state : null;
   } catch (e) { $("msg").textContent = "No answer from the service."; }
   paintAll();
   timer = setTimeout(poll, again);
@@ -279,6 +315,7 @@ function paintAll() {
   $("dot").className = "dot " + (running ? "warn" : st === "done" ? "ok" : (st === "aborted" || st === "failed") ? "bad" : "");
   $("status").textContent = running ? `Running ${Math.round(D.t || 0)} s` : st.charAt(0).toUpperCase() + st.slice(1);
   $("reason").textContent = D && D.reason ? D.reason : ""; $("reason").className = "crumb " + (st === "aborted" || st === "failed" ? "bad" : "warn");
+  if (viewing) { $("dot").className = "dot"; $("status").textContent = "Saved run"; $("reason").className = "crumb warn"; $("reason").textContent = `Viewing the run of ${fmtDate(viewing)}${D && D.reason ? ": " + D.reason : ""}. Choose "Latest run" to go back.`; }
   $("start").disabled = running; $("stop").disabled = !running;
   document.querySelectorAll("aside input").forEach(i => { i.disabled = running || (i.id === "workers_end" && +$("steps").value === 1); });
   document.querySelectorAll("#targets button, #presets button").forEach(b => { b.disabled = running; });
@@ -380,6 +417,8 @@ async function init() {
     el.oninput = refreshTotal;
   }
   refreshTotal();
+  await loadRuns();
+  if (location.hash.indexOf("#run=") === 0) await viewRun(+location.hash.slice(5));
   new ResizeObserver(() => paintAll()).observe($("charts"));
   ["c_rps", "c_p95", "c_cpu"].forEach(id => hover($(id)));
   poll();
