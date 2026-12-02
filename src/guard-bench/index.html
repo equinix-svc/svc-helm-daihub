@@ -330,7 +330,10 @@ const POD_COLORS = { analyzer: ["#8fe6ff", "#3d8fd1", "#c5f3ff"], anonymizer: ["
 const podColor = (el, k) => { const l = POD_COLORS[el]; return l ? l[(k - 1) % l.length] : col(el); };
 const NODE_COLORS = ["#b794f4", "#ffd166", "#4dd0c4", "#ff8fa3", "#9aa5b1"];
 const nodeShort = n => { const h = (n || "?").replace(/\..*$/, ""), m = h.match(/(\d+)$/); return m ? "node " + (+m[1]) : h; };
-const podLabel = (m, k) => `${SHORT[m.el] || m.el} - ${nodeShort(m.node)}/pod ${k}`;
+const ELOF = { analyzer: "analyzer", anonymizer: "anonymizer", guard_prompt: "guard", guard_secrets: "guard" };
+const wantedEls = () => new Set(((D && D.params && D.params.targets) || Object.keys(ELOF)).map(t => ELOF[t]));   // guardrails of the run
+// "<guardrail> - node X"; the pod number is added only when a node runs two copies of one guardrail
+const podLabel = (m, k, list) => `${SHORT[m.el] || m.el} - ${nodeShort(m.node)}` + (list && list.filter(([, x]) => x.el === m.el && x.node === m.node).length > 1 ? `/pod ${k}` : "");
 function podList(entries) {   // [[pod name, {el, node}], ...] -> unique pods, ordered by guardrail then name
   const order = cfg.elements.map(e => e.id), map = {};
   entries.forEach(([k, v]) => { map[k] = { el: v.el, node: v.node }; });
@@ -351,11 +354,11 @@ function paintAll() {
   const tl = cfg.targets.filter(t => D ? (D.params.targets || []).includes(t.id) : true);
   const sr = tl.map(t => ({ id: t.id, label: t.label, color: col(t.id), pts: ((D && D.series[t.id]) || []).map(p => [p.t, p.rps]) }));
   const sp = tl.map(t => ({ id: t.id, label: t.label, color: col(t.id), pts: ((D && D.series[t.id]) || []).filter(p => p.p95 != null).map(p => [p.t, p.p95]) }));
-  const cpuS = (D && D.cpu) || [], podNames = podList(cpuS.flatMap(c => Object.entries(c.pods || {})));
+  const cpuS = (D && D.cpu) || [], wanted = wantedEls(), podNames = podList(cpuS.flatMap(c => Object.entries(c.pods || {}))).filter(([, m]) => wanted.has(m.el));
   const seen = {};
   const sc = podNames.length ? podNames.map(([name, m]) => { const k = seen[m.el] = (seen[m.el] || 0) + 1;
-      return { id: "pod_" + name, label: podLabel(m, k), color: podColor(m.el, k), pts: cpuS.filter(c => c.pods && c.pods[name]).map(c => [c.t, c.pods[name].cpu]) }; })
-    : cfg.elements.map(e => ({ id: "cpu_" + e.id, label: e.label, color: col(e.id), pts: cpuS.map(c => [c.t, c.elements[e.id].cpu]) }));
+      return { id: "pod_" + name, label: podLabel(m, k, podNames), color: podColor(m.el, k), pts: cpuS.filter(c => c.pods && c.pods[name]).map(c => [c.t, c.pods[name].cpu]) }; })
+    : cfg.elements.filter(e => wanted.has(e.id)).map(e => ({ id: "cpu_" + e.id, label: e.label, color: col(e.id), pts: cpuS.map(c => [c.t, c.elements[e.id].cpu]) }));
   const allocCores = Math.max(0, ...cpuS.flatMap(c => Object.values(c.nodes || {}).map(n => n.alloc || (n.pct > 5 ? Math.round(n.cpu * 100 / n.pct) : 0))));
   const nodeNames = [...new Set(cpuS.flatMap(c => Object.keys(c.nodes || {})))].sort();
   const sn = nodeNames.map((n, i) => ({ id: "node_" + n, label: nodeShort(n), color: NODE_COLORS[i % NODE_COLORS.length], pts: cpuS.filter(c => c.nodes[n]).map(c => [c.t, c.nodes[n].pct || 0]) }));
@@ -395,8 +398,8 @@ function paintServed() {
   const names = [...new Set(steps.flatMap(s => Object.values(s.served || {}).flatMap(o => Object.keys(o))))];
   const all = podList(Object.entries(meta)), rank = {}, seen = {};
   all.forEach(([k, m]) => { rank[k] = seen[m.el] = (seen[m.el] || 0) + 1; });
-  const cols = all.filter(([k, m]) => names.includes(k) || names.some(n => meta[n] && meta[n].el === m.el));
-  const head = cols.map(([k, m]) => `<th title="${esc(k)}"><i style="background:${podColor(m.el, rank[k])}"></i>${esc(podLabel(m, rank[k]))}</th>`).join("");
+  const wanted = wantedEls(), cols = all.filter(([k, m]) => wanted.has(m.el) && (names.includes(k) || names.some(n => meta[n] && meta[n].el === m.el)));
+  const head = cols.map(([k, m]) => `<th title="${esc(k)}"><i style="background:${podColor(m.el, rank[k])}"></i>${esc(podLabel(m, rank[k], all))}</th>`).join("");
   const rows = steps.map(s => {
     const tot = {}; Object.values(s.served || {}).forEach(o => Object.entries(o).forEach(([k, n]) => { tot[k] = (tot[k] || 0) + n; }));
     const sum = Object.values(tot).reduce((a, b) => a + b, 0);
@@ -411,8 +414,8 @@ function paintTable(tl, running) {
   const box = $("tbl");
   if (!D || (!(D.steps || []).length && !(running && D.step_now))) { box.innerHTML = '<div class="empty">' + (running ? "The first stage is running." : "No run yet.") + "</div>"; return; }
   const n = tl.length, f1 = v => v == null ? "-" : (v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString()), f0 = v => v == null ? "-" : Math.round(v).toLocaleString();
-  const els = cfg.elements, steps = D.steps || [];
-  const pods = podList(steps.flatMap(s => Object.entries(s.pods || {})));
+  const els = cfg.elements.filter(e => wantedEls().has(e.id)), steps = D.steps || [];
+  const pods = podList(steps.flatMap(s => Object.entries(s.pods || {}))).filter(([, m]) => wantedEls().has(m.el));
   const nodes = [...new Set(steps.flatMap(s => Object.keys(s.node_avg || {})))].sort();
   const cpuCols = pods.length ? pods.length : els.length, nodeCols = nodes.length || 1;
   const head1 = `<tr><th></th><th></th><th class="g" colspan="${n}">Requests per second</th><th class="g" colspan="${n}">Latency p95 (ms)</th><th class="g" colspan="${cpuCols}">CPU per pod (cores)</th><th class="g" colspan="${nodeCols}">CPU per node (%)</th></tr>`;
@@ -477,7 +480,7 @@ function verdict(tl, running) {
     Object.values(sv).forEach(o => Object.entries(o).forEach(([k, n]) => { tot[k] = (tot[k] || 0) + n; }));
     const sum = Object.values(tot).reduce((a, b) => a + b, 0);
     const all = podList(Object.entries(lastS.pods || {})).filter(([k, m]) => m.el === "guard"), idle = all.filter(([k]) => !tot[k]);
-    if (sum && idle.length && idle.length < all.length) notes.push(`${idle.map(([k, m]) => podLabel(m, all.findIndex(a => a[0] === k) + 1)).join(", ")} answered no request in the last stage, while the other copies did. A connection stays on the copy it first reached.`); }
+    if (sum && idle.length && idle.length < all.length) notes.push(`${idle.map(([k, m]) => podLabel(m, all.findIndex(a => a[0] === k) + 1, all)).join(", ")} answered no request in the last stage, while the other copies did. A connection stays on the copy it first reached.`); }
   const node = Math.max(0, ...D.steps.map(s => s.node_pct || 0));
   if (node) notes.push(`Highest node CPU: ${node} % (limit ${D.params.cpu_stop_pct} %).`);
   box.innerHTML = rows.join("") + notes.map(n => `<div class="detail note">${esc(n)}</div>`).join("");
