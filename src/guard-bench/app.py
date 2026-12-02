@@ -56,8 +56,8 @@ ELEMENTS = [("analyzer", "Presidio analyzer", "presidio-analyzer-"), ("anonymize
 
 LIMITS = {"workers": [1, 32], "steps": [1, 8], "step_seconds": [10, 60], "text_len": [50, 2000], "sensitive_pct": [0, 100],
           "think_ms": [0, 500], "cpu_stop_pct": [50, 95], "max_total_seconds": 480, "cooldown_seconds": 30}
-DEFAULTS = {"targets": ["guard_prompt", "guard_secrets"], "engine": "onnx", "workers_start": 1, "workers_end": 16, "steps": 5, "step_seconds": 20,
-            "text_len": 400, "sensitive_pct": 40, "think_ms": 0, "cpu_stop_pct": 70}
+DEFAULTS = {"targets": ["guard_prompt"], "engine": "onnx", "workers_start": 1, "workers_end": 16, "steps": 4, "step_seconds": 20,
+            "text_len": 400, "sensitive_pct": 15, "think_ms": 0, "cpu_stop_pct": 70}
 REQUEST_TIMEOUT = 30
 DATA_DIR = os.environ.get("DATA_DIR", "/data/runs")
 KEEP_RUNS = 50

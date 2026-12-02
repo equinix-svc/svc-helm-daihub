@@ -69,8 +69,8 @@ data:
 
     LIMITS = {"workers": [1, 32], "steps": [1, 8], "step_seconds": [10, 60], "text_len": [50, 2000], "sensitive_pct": [0, 100],
               "think_ms": [0, 500], "cpu_stop_pct": [50, 95], "max_total_seconds": 480, "cooldown_seconds": 30}
-    DEFAULTS = {"targets": ["guard_prompt", "guard_secrets"], "engine": "onnx", "workers_start": 1, "workers_end": 16, "steps": 5, "step_seconds": 20,
-                "text_len": 400, "sensitive_pct": 40, "think_ms": 0, "cpu_stop_pct": 70}
+    DEFAULTS = {"targets": ["guard_prompt"], "engine": "onnx", "workers_start": 1, "workers_end": 16, "steps": 4, "step_seconds": 20,
+                "text_len": 400, "sensitive_pct": 15, "think_ms": 0, "cpu_stop_pct": 70}
     REQUEST_TIMEOUT = 30
     DATA_DIR = os.environ.get("DATA_DIR", "/data/runs")
     KEEP_RUNS = 50
@@ -856,7 +856,7 @@ data:
           <div class="lead">Preset</div>
           <div class="chips" id="presets">
             <button class="chip" type="button" data-preset="smoke" title="Smoke: a quick check that every guardrail answers (2 users, 15 s).">Smoke</button>
-            <button class="chip" type="button" data-preset="ramp" title="Ramp: the load rises stage by stage (1 to 16 users, 5 stages of 20 s) to find the point where a guardrail stops scaling.">Ramp</button>
+            <button class="chip" type="button" data-preset="ramp" title="Ramp: the load rises stage by stage (1 to 16 users, 4 stages of 20 s) to find the point where a guardrail stops scaling.">Ramp</button>
             <button class="chip" type="button" data-preset="soak" title="Soak: a steady moderate load (8 users, 50 ms pause, 60 s) to see if latency or CPU drift. A run is limited to 8 minutes.">Soak</button>
           </div>
           <div class="field"><label title="A user is a virtual user: it sends a request, waits for the answer, then sends the next one. 8 users means 8 requests in flight at the same time on each selected guardrail. Users are not pods.">Users, first stage <span class="val" id="v_workers_start"></span></label><input type="range" id="workers_start"></div>
@@ -868,7 +868,7 @@ data:
         <div class="card">
           <h2>Payload</h2>
           <div class="field" style="margin-top:2px"><label title="Size of each test text. Longer texts cost more CPU, especially for LLM Guard.">Text length (characters) <span class="val" id="v_text_len"></span></label><input type="range" id="text_len" step="50"></div>
-          <div class="field"><label title="Share of the REQUESTS that contain sensitive content: one injection phrase (prompt scan), or one to three personal-data items (Presidio) or fake secrets (secrets scan). The other requests are plain text. At 0 % no request has a phrase, so the prompt scan never runs the model.">Sensitive requests (%) <span class="val" id="v_sensitive_pct"></span></label><input type="range" id="sensitive_pct" step="5"></div>
+          <div class="field"><label title="Share of the REQUESTS that carry what the guardrails look for: one injection phrase (prompt-injection scan), or one to three personal-data items (Presidio) or fake secrets (secrets scan). The other requests are plain text. At 0 % no request has a phrase, so the prompt scan never runs the model.">Injection requests (%) <span class="val" id="v_sensitive_pct"></span></label><input type="range" id="sensitive_pct" step="5"></div>
         </div>
         <div class="card">
           <h2>Safety</h2>
@@ -911,7 +911,7 @@ data:
     let cfg = null, D = null, hidden = {}, sel = {}, lastT = 0, runId = 0, timer = null, viewing = null, runs = [], prevState = null;
     const PRESETS = {
       smoke: { workers_start: 2, workers_end: 2, steps: 1, step_seconds: 15, text_len: 300, sensitive_pct: 40, think_ms: 0 },
-      ramp: { workers_start: 1, workers_end: 16, steps: 5, step_seconds: 20, text_len: 400, sensitive_pct: 40, think_ms: 0 },
+      ramp: { workers_start: 1, workers_end: 16, steps: 4, step_seconds: 20, text_len: 400, sensitive_pct: 15, think_ms: 0 },
       soak: { workers_start: 8, workers_end: 8, steps: 1, step_seconds: 60, text_len: 400, sensitive_pct: 40, think_ms: 50 },
     };
     const SLIDERS = { workers_start: "workers", workers_end: "workers", steps: "steps", step_seconds: "step_seconds", think_ms: "think_ms", text_len: "text_len", sensitive_pct: "sensitive_pct", cpu_stop_pct: "cpu_stop_pct" };
@@ -1128,8 +1128,8 @@ data:
       legend("lg_rps", sr); legend("lg_p95", sp); legend("lg_cpu", sc); legend("lg_node", sn); legend("lg_wait", sw); legend("lg_infl", si);
       chart($("c_rps"), sr, { xmax, steps: uniq, stage, unit: "req/s", fmt: v => v + " req/s" });
       chart($("c_p95"), sp, { xmax, steps: uniq, stage, unit: "ms", fmt: v => Math.round(v) + " ms" });
-      chart($("c_cpu"), sc, { xmax, steps: uniq, stage, unit: "cpu", ymax: allocCores || 0, limit: allocCores, limitLabel: allocCores ? allocCores + " cpu: max per node" : "", fmt: v => v.toFixed(2) + " cores" });
-      chart($("c_node"), sn, { xmax, steps: uniq, stage, unit: "%", ymax: 100, limit: D && D.params ? D.params.cpu_stop_pct : 0, limitLabel: D && D.params ? "limit " + D.params.cpu_stop_pct + " %" : "", fmt: v => v.toFixed(1) + " %" });
+      chart($("c_cpu"), sc, { xmax, steps: uniq, stage, unit: "cpu", ymax: allocCores ? niceMax(allocCores * 1.15) : 0, limit: allocCores, limitLabel: allocCores ? allocCores + " cpu: max per node" : "", fmt: v => v.toFixed(2) + " cores" });
+      chart($("c_node"), sn, { xmax, steps: uniq, stage, unit: "%", ymax: 100, limit: D && D.params ? D.params.cpu_stop_pct : 0, limitLabel: D && D.params ? "safety limit " + D.params.cpu_stop_pct + " %" : "", fmt: v => v.toFixed(1) + " %" });
       if (hasQ) {
         chart($("c_wait"), sw, { xmax, steps: uniq, stage, unit: "ms", fmt: v => Math.round(v) + " ms" });
         chart($("c_infl"), si, { xmax, steps: uniq, stage, unit: "reqs", fmt: v => v.toFixed(1) });
