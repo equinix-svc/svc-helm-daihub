@@ -12,7 +12,7 @@ PDF version of this page (Low Level Design): [`docs/DAI-Hub-LLD.pdf`](docs/DAI-H
 | **2** | **[Components](#2-components)** by layer |
 | 2.1 | [Control plane](#21-control-plane): k3s, private network, listening addresses, exposure and redundancy |
 | 2.2 | [Web exposure](#22-web-exposure): DNS, certificates, web interfaces |
-| 2.3 | [Services](#23-services): request flow, secrets, chat page, service copies |
+| 2.3 | [Services](#23-services): request flow, secrets, chat page, service copies, guardrail bench |
 | 2.4 | [Databases and storage](#24-databases-and-storage): volumes and replication |
 | **3** | **[Provisioning platform](#3-provisioning-platform)** |
 | 3.1 | [Image](#31-image) |
@@ -69,6 +69,7 @@ On a single node, skip the items marked **(cluster)**.
 | | Langfuse 4.75 (web, worker) | observability | public chart `langfuse` 2.2.3 |
 | | rag-service: fastembed `bge-small-en-v1.5`, ingest from S3 | RAG | `python:3.12-slim`, code in a ConfigMap |
 | | Chat page: nginx with one static page | test console | image `ghcr.io/equinix-svc/svc-helm-daihub/chat-ui`, manifest `chat-ui.yaml` |
+| | Guardrail bench: Python service and web page | load test of Presidio and LLM Guard | `python:3.12-slim`, code in a ConfigMap (`src/guard-bench/`) |
 | Databases and storage | Postgres 16 (databases `litellm`, `langfuse`), Redis 7, ClickHouse 26.8 | data | official images, plain Deployments |
 | | Qdrant 1.20 | vectors (RAG) | public chart `qdrant` 1.20.0 |
 | | SeaweedFS all-in-one (buckets `langfuse`, `rag-docs`) | S3 | shipped by the Langfuse chart |
@@ -333,6 +334,20 @@ flowchart LR
 A chart upgrade that fails on a cluster stops and keeps the release (`failurePolicy: abort`), so its volumes are not removed by a reinstall.
 
 How it works: a Service sends requests to the ready copies only. A topology spread rule keeps two copies of a service on different nodes. Kubernetes takes under a minute to mark a failed node and stop using its copies. The databases are single points of failure until their copy restarts, about 5 minutes later or more.
+
+#### 2.3.5 Guardrail bench
+
+`https://<FQDN>/guardrails/` is a load test for the guardrails with its own web page. It sends parallel requests straight to Presidio (analyzer, anonymizer) and LLM Guard (prompt and secrets scans), so no model is called. The page draws requests per second, latency (p95) and CPU in cores for each guardrail, with a legend, step markers and a table per step.
+
+| Item | Detail |
+|---|---|
+| Access | anyone with the link can watch; starting or stopping a run asks for the admin login (Traefik `basic-auth`, paths `/guardrails/api/run` and `/guardrails/api/stop`) |
+| Controls | targets, parallel workers (first and last step), steps, seconds per step, pause between requests, text length, share of sensitive content, node CPU limit; presets Smoke, Ramp, Soak |
+| Limits | one run at a time, 32 workers per target, 60 s per step, 8 minutes, 30 s between runs |
+| Stops by itself | a node above the CPU limit twice in a row, more than half of the requests failing, or LiteLLM not answering |
+| CPU data | the Kubernetes metrics API, read-only (Role `guard-bench-metrics`, ClusterRole `guard-bench-nodes`); it refreshes about every 15 seconds |
+| Test data | synthetic names, emails, card and IBAN numbers, injection phrases and fake secrets |
+| Deployed as | Deployment `guard-bench` (limit 1 CPU, 192 Mi), Service `guard-bench:8080`, Ingresses `guard-bench` and `guard-bench-run` (priority 500 and 600, so they win over the host rules of the other Ingresses) |
 
 ### 2.4 Databases and storage
 
