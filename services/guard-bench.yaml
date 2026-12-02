@@ -145,11 +145,28 @@ data:
         return float(text) / 1048576.0
 
 
+    def pod_nodes():  # pod name -> node, from the endpoint slices of the services (no pod specs are read)
+        out = {}
+        try:
+            for sl in kube_get(f"/apis/discovery.k8s.io/v1/namespaces/{NS}/endpointslices")["items"]:
+                for ep in sl.get("endpoints") or []:
+                    ref = ep.get("targetRef") or {}
+                    if ref.get("kind") == "Pod" and ep.get("nodeName"):
+                        out[ref["name"]] = ep["nodeName"]
+        except Exception:
+            pass
+        return out
+
+
     def read_cluster(allocatable):
         pods = kube_get(f"/apis/metrics.k8s.io/v1beta1/namespaces/{NS}/pods")["items"]
-        elements = {}
+        where = pod_nodes()
+        elements, per_pod = {}, {}
         for key, _, prefix in ELEMENTS:
             mine = [p for p in pods if p["metadata"]["name"].startswith(prefix)]
+            for p in mine:
+                per_pod[p["metadata"]["name"]] = {"el": key, "node": where.get(p["metadata"]["name"], ""),
+                                                  "cpu": round(sum(cpu_cores(c["usage"]["cpu"]) for c in p["containers"]), 3)}
             elements[key] = {"cpu": round(sum(cpu_cores(c["usage"]["cpu"]) for p in mine for c in p["containers"]), 3),
                              "mem": round(sum(mem_mib(c["usage"]["memory"]) for p in mine for c in p["containers"]), 1), "pods": len(mine)}
         nodes = {}
@@ -162,7 +179,7 @@ data:
                     allocatable[name] = 0
             used = cpu_cores(n["usage"]["cpu"])
             nodes[name] = {"cpu": round(used, 2), "pct": round(100 * used / allocatable[name], 1) if allocatable[name] else None}
-        return elements, nodes
+        return elements, nodes, per_pod
 
 
     # ---------------------------------------------------------------- the run
@@ -275,9 +292,9 @@ data:
                 if time.time() >= nxt:
                     nxt = time.time() + 5
                     try:
-                        elements, nodes = read_cluster(self.allocatable)
+                        elements, nodes, per_pod = read_cluster(self.allocatable)
                         with self.lock:
-                            self.cpu.append({"t": round(self.now(), 1), "elements": elements, "nodes": nodes})
+                            self.cpu.append({"t": round(self.now(), 1), "elements": elements, "nodes": nodes, "pods": per_pod})
                         worst = max(nodes.items(), key=lambda kv: kv[1]["pct"] or 0, default=None)
                         hot = hot + 1 if worst and (worst[1]["pct"] or 0) > self.p["cpu_stop_pct"] else 0
                         if hot >= 2:
@@ -305,9 +322,18 @@ data:
             cpu = [c for c in self.cpu if t0 + (t1 - t0) * 0.2 < c["t"] <= t1 + 5]
             cores = {k: round(sum(c["elements"][k]["cpu"] for c in cpu) / len(cpu), 2) for k, _, _ in ELEMENTS} if cpu else {}
             node = round(max((n["pct"] or 0 for c in cpu for n in c["nodes"].values()), default=0), 1) if cpu else None
+            pods_meta, pod_cpu, node_avg = {}, {}, {}
+            for c in cpu:
+                for name, v in (c.get("pods") or {}).items():
+                    pods_meta[name] = {"el": v["el"], "node": v["node"]}
+                    pod_cpu.setdefault(name, []).append(v["cpu"])
+                for name, v in c["nodes"].items():
+                    node_avg.setdefault(name, []).append(v["pct"] or 0)
             with self.lock:
                 self.steps.append({"n": step["n"], "workers": step["workers"], "t0": round(t0, 1), "t1": round(t1, 1), "rows": rows,
-                                   "cpu": cores, "node_pct": node})
+                                   "cpu": cores, "node_pct": node, "pods": pods_meta,
+                                   "pod_cpu": {k: round(sum(v) / len(v), 2) for k, v in pod_cpu.items()},
+                                   "node_avg": {k: round(sum(v) / len(v), 1) for k, v in node_avg.items()}})
 
         def execute(self):
             p = self.p
@@ -683,11 +709,11 @@ data:
       .tip { position:absolute; pointer-events:none; background:#1f2023; border:1px solid #55575c; padding:6px 9px; font-size:12px; line-height:1.5; color:#fff; display:none; z-index:3; white-space:nowrap; }
       h3.sec { margin:22px 24px 6px; color:#c9c6cf; font-size:13px; font-weight:500; letter-spacing:.04em; text-transform:uppercase; }
       .table { margin:6px 24px 0; background:var(--row); color:var(--row-text); overflow-x:auto; }
-      .table table { width:100%; border-collapse:collapse; font-size:13px; white-space:nowrap; }
-      .table th { font-size:12px; font-weight:400; color:var(--row-dim); text-align:right; padding:8px 10px; border-bottom:1px solid #dcdcdc; }
+      .table table { width:100%; border-collapse:collapse; font-size:12px; white-space:nowrap; }
+      .table th { font-size:11px; font-weight:400; color:var(--row-dim); text-align:right; padding:8px 5px; border-bottom:1px solid #dcdcdc; }
       .table th.g { text-align:center; border-left:1px solid #dcdcdc; color:var(--row-text); font-weight:500; }
       .table th i { display:inline-block; width:10px; height:3px; margin-right:5px; vertical-align:middle; }
-      .table td { text-align:right; padding:9px 10px; border-top:1px solid #e4e4e4; font-variant-numeric:tabular-nums; }
+      .table td { text-align:right; padding:9px 5px; border-top:1px solid #e4e4e4; font-variant-numeric:tabular-nums; }
       .table th:first-child, .table td:first-child { text-align:left; padding-left:16px; } .table td:first-child { font-weight:600; }
       .table .l { border-left:1px solid #e4e4e4; } .table tr.now td { background:#fff6e6; }
       .table td.hot { color:var(--red-dark); font-weight:600; } .table td.warm { color:#a86100; font-weight:600; } .table td.dim { color:var(--row-dim); }
@@ -741,7 +767,8 @@ data:
         <div id="charts">
           <div class="cc"><div class="hd"><h3 title="How many requests each guardrail answered every second (all copies together). A curve that stops rising while users go up has reached its capacity.">Requests per second</h3><div class="legend" id="lg_rps"></div></div><div class="cv"><canvas id="c_rps"></canvas></div><div class="tip"></div></div>
           <div class="cc"><div class="hd"><h3 title="p95: 95% of the requests were faster than this value and 1 in 20 was slower. Compare it with the first stage, when nothing waits: a p95 that keeps growing while requests per second stays flat means requests are queueing.">Latency p95 (ms)</h3><div class="legend" id="lg_p95"></div></div><div class="cv"><canvas id="c_p95"></canvas></div><div class="tip"></div></div>
-          <div class="cc wide"><div class="hd"><h3 title="CPU used by all copies of each guardrail, from the Kubernetes metrics API (refreshed about every 15 s). 1 core = one fully busy CPU.">CPU of the guardrail pods (cores, all copies)</h3><div class="legend" id="lg_cpu"></div></div><div class="cv"><canvas id="c_cpu"></canvas></div><div class="tip"></div></div>
+          <div class="cc"><div class="hd"><h3 title="CPU used by each guardrail pod, in cores (1 core = one fully busy CPU), from the Kubernetes metrics API (refreshed about every 15 s). The node of each pod is in the name. Two curves of one colour are the two copies of a guardrail: if one is much higher, the load is not shared evenly.">CPU per pod (cores)</h3><div class="legend" id="lg_cpu"></div></div><div class="cv"><canvas id="c_cpu"></canvas></div><div class="tip"></div></div>
+          <div class="cc"><div class="hd"><h3 title="CPU used on each node, in percent of the node (all the pods on it, not only the guardrails). The red line is the stop limit of the Safety card.">CPU per node (%)</h3><div class="legend" id="lg_node"></div></div><div class="cv"><canvas id="c_node"></canvas></div><div class="tip"></div></div>
         </div>
         <h3 class="sec">Ramp results</h3>
         <div class="table" id="tbl"><div class="empty">No run yet.</div></div>
@@ -753,7 +780,8 @@ data:
     <script>
     "use strict";
     const COLORS = { analyzer: "#8fe6ff", anonymizer: "#3fc380", guard_prompt: "#f7941d", guard_secrets: "#5aa9ff", guard: "#f7941d" };
-    const SHORT = { analyzer: "Analyzer", anonymizer: "Anonymizer", guard_prompt: "Prompt", guard_secrets: "Secrets" };
+    const TH = { analyzer: "Analyz.", anonymizer: "Anon.", guard_prompt: "Prompt", guard_secrets: "Secrets", guard: "Guard" };
+    const SHORT = { guard: "LLM Guard", analyzer: "Analyzer", anonymizer: "Anonymizer", guard_prompt: "Prompt", guard_secrets: "Secrets" };
     const col = id => COLORS[id];
     const $ = id => document.getElementById(id);
     const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -869,7 +897,7 @@ data:
       const line = "#45474c", dim = "#a4a6ab";
       const L = 48, R = 10, T = 8, B = 20, pw = w - L - R, ph = h - T - B;
       const vis = series.filter(s => !hidden[s.id] && s.pts.length);
-      const xmax = Math.max(30, o.xmax || 0), ymax = niceMax(Math.max(0, ...vis.flatMap(s => s.pts.map(p => p[1]))) * 1.1) || 1;
+      const xmax = Math.max(30, o.xmax || 0), ymax = niceMax(Math.max(o.limit ? o.limit * 1.1 : 0, ...vis.flatMap(s => s.pts.map(p => p[1]))) * 1.1) || 1;
       const X = t => L + pw * t / xmax, Y = v => T + ph - ph * v / ymax;
       g.font = "11px Helvetica, Arial, sans-serif"; g.lineWidth = 1;
       for (let i = 0; i <= 4; i++) {
@@ -877,6 +905,8 @@ data:
         g.strokeStyle = line; g.beginPath(); g.moveTo(L, y); g.lineTo(w - R, y); g.stroke();
         g.fillStyle = dim; g.textAlign = "right"; g.fillText(+v.toFixed(v < 10 ? 2 : 0), L - 6, y + 3);
       }
+      if (o.unit) { g.fillStyle = "#c9c6cf"; g.textAlign = "right"; g.fillText("(" + o.unit + ")", L - 6, T + ph / 8 + 4); }
+      if (o.limit) { g.strokeStyle = "#e5484d"; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(L, Y(o.limit)); g.lineTo(w - R, Y(o.limit)); g.stroke(); g.setLineDash([]); }
       const step = xmax <= 60 ? 10 : xmax <= 150 ? 20 : xmax <= 300 ? 60 : 120;
       g.textAlign = "center";
       for (let t = 0; t <= xmax; t += step) { g.fillStyle = dim; g.fillText(t + "s", X(t), h - 6); }
@@ -886,9 +916,9 @@ data:
         g.fillStyle = "#c9c6cf"; g.textAlign = "left"; g.fillText(wide ? `${s.workers} ${plural(s.workers)}` : String(s.workers), X(s.t0) + 3, T + 10);
       });
       vis.forEach(s => {
-        g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath();
+        g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash ? [7, 4] : []); g.beginPath();
         s.pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1])));
-        g.stroke();
+        g.stroke(); g.setLineDash([]);
       });
       canvas._m = { L, R, T, B, pw, ph, xmax, ymax, X, Y, series: vis, fmt: o.fmt || (v => v) };
     }
@@ -912,10 +942,19 @@ data:
       const el = $(id); el.innerHTML = "";
       items.forEach(it => {
         const b = document.createElement("button"); b.className = hidden[it.id] ? "off" : "";
-        b.innerHTML = `<i style="background:${it.color}"></i>${esc(it.label)}`;
+        b.innerHTML = `<i style="background:${it.dash ? `repeating-linear-gradient(90deg,${it.color} 0 4px,transparent 4px 7px)` : it.color}"></i>${esc(it.label)}`;
         b.onclick = () => { hidden[it.id] = !hidden[it.id]; paintAll(); };
         el.appendChild(b);
       });
+    }
+
+    const NODE_COLORS = ["#b794f4", "#ffd166", "#4dd0c4", "#ff8fa3", "#9aa5b1"];
+    const nodeShort = n => (n || "?").replace(/^svc-dai-/, "").replace(/\..*$/, "");
+    const podLabel = m => `${SHORT[m.el] || m.el} · ${nodeShort(m.node)}`;
+    function podList(entries) {   // [[pod name, {el, node}], ...] -> unique pods, ordered by guardrail then name
+      const order = cfg.elements.map(e => e.id), map = {};
+      entries.forEach(([k, v]) => { map[k] = { el: v.el, node: v.node }; });
+      return Object.entries(map).sort((a, b) => order.indexOf(a[1].el) - order.indexOf(b[1].el) || a[0].localeCompare(b[0]));
     }
 
     function paintAll() {
@@ -932,15 +971,22 @@ data:
       const tl = cfg.targets.filter(t => D ? (D.params.targets || []).includes(t.id) : true);
       const sr = tl.map(t => ({ id: t.id, label: t.label, color: col(t.id), pts: ((D && D.series[t.id]) || []).map(p => [p.t, p.rps]) }));
       const sp = tl.map(t => ({ id: t.id, label: t.label, color: col(t.id), pts: ((D && D.series[t.id]) || []).filter(p => p.p95 != null).map(p => [p.t, p.p95]) }));
-      const sc = cfg.elements.map(e => ({ id: "cpu_" + e.id, label: e.label, color: col(e.id), pts: ((D && D.cpu) || []).map(c => [c.t, c.elements[e.id].cpu]) }));
+      const cpuS = (D && D.cpu) || [], podNames = podList(cpuS.flatMap(c => Object.entries(c.pods || {})));
+      const seen = {};
+      const sc = podNames.length ? podNames.map(([name, m]) => { const k = seen[m.el] = (seen[m.el] || 0) + 1;
+          return { id: "pod_" + name, label: podLabel(m), color: col(m.el), dash: k % 2 === 0, pts: cpuS.filter(c => c.pods && c.pods[name]).map(c => [c.t, c.pods[name].cpu]) }; })
+        : cfg.elements.map(e => ({ id: "cpu_" + e.id, label: e.label, color: col(e.id), pts: cpuS.map(c => [c.t, c.elements[e.id].cpu]) }));
+      const nodeNames = [...new Set(cpuS.flatMap(c => Object.keys(c.nodes || {})))].sort();
+      const sn = nodeNames.map((n, i) => ({ id: "node_" + n, label: nodeShort(n), color: NODE_COLORS[i % NODE_COLORS.length], pts: cpuS.filter(c => c.nodes[n]).map(c => [c.t, c.nodes[n].pct || 0]) }));
       const steps = D ? (D.steps || []).map(s => ({ t0: s.t0, workers: s.workers })) : [];
       if (D && D.step_now && running) steps.push({ t0: D.step_now.t0, workers: D.step_now.workers });
       const uniq = steps.filter((s, i) => steps.findIndex(x => x.t0 === s.t0) === i);
       const xmax = D && D.params ? Math.min(480, D.params.steps * D.params.step_seconds) : 60, stage = D && D.params ? D.params.step_seconds : 30;
-      legend("lg_rps", sr); legend("lg_p95", sp); legend("lg_cpu", sc);
-      chart($("c_rps"), sr, { xmax, steps: uniq, stage, fmt: v => v + " req/s" });
-      chart($("c_p95"), sp, { xmax, steps: uniq, stage, fmt: v => Math.round(v) + " ms" });
-      chart($("c_cpu"), sc, { xmax, steps: uniq, stage, fmt: v => v.toFixed(2) + " cores" });
+      legend("lg_rps", sr); legend("lg_p95", sp); legend("lg_cpu", sc); legend("lg_node", sn);
+      chart($("c_rps"), sr, { xmax, steps: uniq, stage, unit: "req/s", fmt: v => v + " req/s" });
+      chart($("c_p95"), sp, { xmax, steps: uniq, stage, unit: "ms", fmt: v => Math.round(v) + " ms" });
+      chart($("c_cpu"), sc, { xmax, steps: uniq, stage, unit: "cores", fmt: v => v.toFixed(2) + " cores" });
+      chart($("c_node"), sn, { xmax, steps: uniq, stage, unit: "%", limit: D && D.params ? D.params.cpu_stop_pct : 0, fmt: v => v.toFixed(1) + " %" });
       paintTotals();
       paintTable(tl, running);
       verdict(tl, running);
@@ -961,19 +1007,29 @@ data:
       const box = $("tbl");
       if (!D || (!(D.steps || []).length && !(running && D.step_now))) { box.innerHTML = '<div class="empty">' + (running ? "The first stage is running." : "No run yet.") + "</div>"; return; }
       const n = tl.length, f1 = v => v == null ? "-" : (v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString()), f0 = v => v == null ? "-" : Math.round(v).toLocaleString();
-      const els = cfg.elements;
-      const head1 = `<tr><th></th><th></th><th class="g" colspan="${n}">Requests per second</th><th class="g" colspan="${n}">Latency p95 (ms)</th><th class="g" colspan="${els.length}">CPU (cores)</th><th class="g"></th></tr>`;
-      const dots = list => list.map(x => `<th title="${esc(x.label)}"><i style="background:${col(x.id)}"></i>${esc(SHORT[x.id] || x.label.replace("Presidio ", ""))}</th>`).join("");
-      const head2 = `<tr><th>Stage</th><th>Users</th>${dots(tl)}${dots(tl)}${dots(els)}<th>Node CPU</th></tr>`;
+      const els = cfg.elements, steps = D.steps || [];
+      const pods = podList(steps.flatMap(s => Object.entries(s.pods || {})));
+      const nodes = [...new Set(steps.flatMap(s => Object.keys(s.node_avg || {})))].sort();
+      const cpuCols = pods.length ? pods.length : els.length, nodeCols = nodes.length || 1;
+      const head1 = `<tr><th></th><th></th><th class="g" colspan="${n}">Requests per second</th><th class="g" colspan="${n}">Latency p95 (ms)</th><th class="g" colspan="${cpuCols}">CPU per pod (cores)</th><th class="g" colspan="${nodeCols}">CPU per node (%)</th></tr>`;
+      const dots = list => list.map(x => `<th title="${esc(x.label)}"><i style="background:${col(x.id)}"></i>${esc(TH[x.id] || x.label)}</th>`).join("");
+      const podHead = pods.map(([k, m]) => `<th title="${esc(k)}"><i style="background:${col(m.el)}"></i>${esc(TH[m.el] || m.el)}<br><span style="color:#8a8d93;font-weight:400">${esc(nodeShort(m.node))}</span></th>`).join("");
+      const nodeHead = nodes.length ? nodes.map(nm => `<th>${esc(nodeShort(nm))}</th>`).join("") : "<th>Busiest node</th>";
+      const head2 = `<tr><th>Stage</th><th>Users</th>${dots(tl)}${dots(tl)}${pods.length ? podHead : dots(els)}${nodeHead}</tr>`;
       const lim = D.params.cpu_stop_pct;
-      const rows = (D.steps || []).map(s => {
+      const rows = steps.map(s => {
         const r1 = tl.map((t, i) => `<td${i === 0 ? ' class="l"' : ""}>${f1((s.rows[t.id] || {}).rps)}</td>`).join("");
         const r2 = tl.map((t, i) => { const p = (s.rows[t.id] || {}).p95; return `<td class="${i === 0 ? "l " : ""}${p > 5000 ? "hot" : p > 500 ? "warm" : ""}">${f0(p)}</td>`; }).join("");
-        const r3 = els.map((e, i) => `<td${i === 0 ? ' class="l"' : ""}>${s.cpu && s.cpu[e.id] != null ? s.cpu[e.id].toFixed(2) : "-"}</td>`).join("");
-        const nd = s.node_pct;
-        return `<tr><td>${s.n} of ${D.params.steps}</td><td>${s.workers}</td>${r1}${r2}${r3}<td class="l ${nd >= lim ? "hot" : nd >= lim * 0.8 ? "warm" : ""}">${nd == null ? "-" : nd + " %"}</td></tr>`;
+        const r3 = pods.length
+          ? pods.map(([k], i) => `<td${i === 0 ? ' class="l"' : ""}>${s.pod_cpu && s.pod_cpu[k] != null ? s.pod_cpu[k].toFixed(2) : "-"}</td>`).join("")
+          : els.map((e, i) => `<td${i === 0 ? ' class="l"' : ""}>${s.cpu && s.cpu[e.id] != null ? s.cpu[e.id].toFixed(2) : "-"}</td>`).join("");
+        const pc = v => `${v >= lim ? "hot" : v >= lim * 0.8 ? "warm" : ""}`;
+        const r4 = nodes.length
+          ? nodes.map((nm, i) => { const v = (s.node_avg || {})[nm]; return `<td class="${i === 0 ? "l " : ""}${v == null ? "" : pc(v)}">${v == null ? "-" : v}</td>`; }).join("")
+          : `<td class="l ${pc(s.node_pct || 0)}">${s.node_pct == null ? "-" : s.node_pct + " %"}</td>`;
+        return `<tr><td>${s.n} of ${D.params.steps}</td><td>${s.workers}</td>${r1}${r2}${r3}${r4}</tr>`;
       }).join("");
-      const now = running && D.step_now ? `<tr class="now"><td>${D.step_now.n} of ${D.params.steps}</td><td>${D.step_now.workers}</td><td class="l dim" colspan="${n + n + els.length + 1}"><span class="pill warn">running</span></td></tr>` : "";
+      const now = running && D.step_now ? `<tr class="now"><td>${D.step_now.n} of ${D.params.steps}</td><td>${D.step_now.workers}</td><td class="l dim" colspan="${n + n + cpuCols + nodeCols}"><span class="pill warn">running</span></td></tr>` : "";
       box.innerHTML = `<table><thead>${head1}${head2}</thead><tbody>${rows}${now}</tbody></table>`;
     }
 
@@ -1004,6 +1060,13 @@ data:
         notes.push("The two LLM Guard scans share the same pods. The fast secrets scans took most of the CPU and starved the slow prompt scan, so its figure is probably worse than real life. Run each one alone before judging it.");
       else if (bad.length) notes.push("Run the bottleneck alone, with fewer users, to see its real limit.");
       if (watch.length && !bad.length) notes.push("To raise capacity add copies of the guardrail; each copy brings its own CPU, until a node runs out.");
+      const lastS = D.steps[D.steps.length - 1];
+      cfg.elements.forEach(e => {
+        const v = Object.entries(lastS.pod_cpu || {}).filter(([k]) => (lastS.pods[k] || {}).el === e.id);
+        if (v.length < 2) return;
+        const hi = v.reduce((a, b) => b[1] > a[1] ? b : a), lo = v.reduce((a, b) => b[1] < a[1] ? b : a);
+        if (hi[1] >= 0.3 && hi[1] > 1.6 * Math.max(lo[1], 0.05)) notes.push(`${e.label}: the load is uneven in the last stage (${nodeShort(lastS.pods[hi[0]].node)} ${hi[1].toFixed(2)} cores, ${nodeShort(lastS.pods[lo[0]].node)} ${lo[1].toFixed(2)} cores). Requests stay on the copy they first reached, so a few users share badly.`);
+      });
       const node = Math.max(0, ...D.steps.map(s => s.node_pct || 0));
       if (node) notes.push(`Highest node CPU: ${node} % (limit ${D.params.cpu_stop_pct} %).`);
       box.innerHTML = rows.join("") + notes.map(n => `<div class="detail note">${esc(n)}</div>`).join("");
@@ -1029,7 +1092,7 @@ data:
       await loadRuns();
       if (location.hash.indexOf("#run=") === 0) await viewRun(+location.hash.slice(5));
       new ResizeObserver(() => paintAll()).observe($("charts"));
-      ["c_rps", "c_p95", "c_cpu"].forEach(id => hover($(id)));
+      ["c_rps", "c_p95", "c_cpu", "c_node"].forEach(id => hover($(id)));
       poll();
     }
     init();
@@ -1053,6 +1116,7 @@ kind: Role
 metadata: { name: guard-bench-metrics, namespace: ai-gateway }
 rules:
   - { apiGroups: [metrics.k8s.io], resources: [pods], verbs: [get, list] }
+  - { apiGroups: [discovery.k8s.io], resources: [endpointslices], verbs: [get, list] }
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

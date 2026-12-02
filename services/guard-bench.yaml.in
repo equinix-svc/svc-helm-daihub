@@ -34,6 +34,7 @@ kind: Role
 metadata: { name: guard-bench-metrics, namespace: ai-gateway }
 rules:
   - { apiGroups: [metrics.k8s.io], resources: [pods], verbs: [get, list] }
+  - { apiGroups: [discovery.k8s.io], resources: [endpointslices], verbs: [get, list] }
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

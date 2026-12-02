@@ -132,11 +132,28 @@ def mem_mib(text):  # "704056Ki", "12Mi", "1Gi"
     return float(text) / 1048576.0
 
 
+def pod_nodes():  # pod name -> node, from the endpoint slices of the services (no pod specs are read)
+    out = {}
+    try:
+        for sl in kube_get(f"/apis/discovery.k8s.io/v1/namespaces/{NS}/endpointslices")["items"]:
+            for ep in sl.get("endpoints") or []:
+                ref = ep.get("targetRef") or {}
+                if ref.get("kind") == "Pod" and ep.get("nodeName"):
+                    out[ref["name"]] = ep["nodeName"]
+    except Exception:
+        pass
+    return out
+
+
 def read_cluster(allocatable):
     pods = kube_get(f"/apis/metrics.k8s.io/v1beta1/namespaces/{NS}/pods")["items"]
-    elements = {}
+    where = pod_nodes()
+    elements, per_pod = {}, {}
     for key, _, prefix in ELEMENTS:
         mine = [p for p in pods if p["metadata"]["name"].startswith(prefix)]
+        for p in mine:
+            per_pod[p["metadata"]["name"]] = {"el": key, "node": where.get(p["metadata"]["name"], ""),
+                                              "cpu": round(sum(cpu_cores(c["usage"]["cpu"]) for c in p["containers"]), 3)}
         elements[key] = {"cpu": round(sum(cpu_cores(c["usage"]["cpu"]) for p in mine for c in p["containers"]), 3),
                          "mem": round(sum(mem_mib(c["usage"]["memory"]) for p in mine for c in p["containers"]), 1), "pods": len(mine)}
     nodes = {}
@@ -149,7 +166,7 @@ def read_cluster(allocatable):
                 allocatable[name] = 0
         used = cpu_cores(n["usage"]["cpu"])
         nodes[name] = {"cpu": round(used, 2), "pct": round(100 * used / allocatable[name], 1) if allocatable[name] else None}
-    return elements, nodes
+    return elements, nodes, per_pod
 
 
 # ---------------------------------------------------------------- the run
@@ -262,9 +279,9 @@ class Run:
             if time.time() >= nxt:
                 nxt = time.time() + 5
                 try:
-                    elements, nodes = read_cluster(self.allocatable)
+                    elements, nodes, per_pod = read_cluster(self.allocatable)
                     with self.lock:
-                        self.cpu.append({"t": round(self.now(), 1), "elements": elements, "nodes": nodes})
+                        self.cpu.append({"t": round(self.now(), 1), "elements": elements, "nodes": nodes, "pods": per_pod})
                     worst = max(nodes.items(), key=lambda kv: kv[1]["pct"] or 0, default=None)
                     hot = hot + 1 if worst and (worst[1]["pct"] or 0) > self.p["cpu_stop_pct"] else 0
                     if hot >= 2:
@@ -292,9 +309,18 @@ class Run:
         cpu = [c for c in self.cpu if t0 + (t1 - t0) * 0.2 < c["t"] <= t1 + 5]
         cores = {k: round(sum(c["elements"][k]["cpu"] for c in cpu) / len(cpu), 2) for k, _, _ in ELEMENTS} if cpu else {}
         node = round(max((n["pct"] or 0 for c in cpu for n in c["nodes"].values()), default=0), 1) if cpu else None
+        pods_meta, pod_cpu, node_avg = {}, {}, {}
+        for c in cpu:
+            for name, v in (c.get("pods") or {}).items():
+                pods_meta[name] = {"el": v["el"], "node": v["node"]}
+                pod_cpu.setdefault(name, []).append(v["cpu"])
+            for name, v in c["nodes"].items():
+                node_avg.setdefault(name, []).append(v["pct"] or 0)
         with self.lock:
             self.steps.append({"n": step["n"], "workers": step["workers"], "t0": round(t0, 1), "t1": round(t1, 1), "rows": rows,
-                               "cpu": cores, "node_pct": node})
+                               "cpu": cores, "node_pct": node, "pods": pods_meta,
+                               "pod_cpu": {k: round(sum(v) / len(v), 2) for k, v in pod_cpu.items()},
+                               "node_avg": {k: round(sum(v) / len(v), 1) for k, v in node_avg.items()}})
 
     def execute(self):
         p = self.p
