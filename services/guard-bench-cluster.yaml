@@ -53,9 +53,9 @@ data:
 
     # id, label, service, path, health path
     TARGETS = [
-        ("analyzer", "Presidio analyzer (spaCy model)", "analyzer", "/analyze", "/health"),
+        ("analyzer", "Presidio PII analyzer (spaCy model)", "analyzer", "/analyze", "/health"),
         ("anonymizer", "Presidio anonymizer (no model)", "anonymizer", "/anonymize", "/health"),
-        ("guard_prompt", "prompt-injec (DeBERTa protectAI)", "guard", "/scan/prompt", "/healthz"),
+        ("guard_prompt", "ProtectAI prompt-injection (DeBERTa model)", "guard", "/scan/prompt", "/healthz"),
         ("guard_secrets", "secrets (detect-secrets)", "guard", "/scan/secrets", "/healthz"),
     ]
     ENGINES = ('pytorch', 'onnx', 'onnx-int8')    # LLM Guard prompt-injection engines the bench can ask for (X-Engine header)

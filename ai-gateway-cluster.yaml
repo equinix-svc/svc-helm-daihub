@@ -917,6 +917,7 @@ spec:
           valueFrom: { secretKeyRef: { name: ai-secrets, key: LANGFUSE_SECRET_KEY } }
       features:
         telemetryEnabled: false
+        signUpDisabled: true       # the admin account comes from LANGFUSE_INIT_USER_*; nobody else can create an account on the public host
       web:
         replicas: 2
         pod:

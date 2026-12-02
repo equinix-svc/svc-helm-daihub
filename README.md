@@ -243,7 +243,7 @@ How it works: Let's Encrypt fetches the challenge on port 80 from whichever node
 | SeaweedFS filer (S3 buckets, RAG documents) | `http://localhost:8888` | SSH tunnel | none |
 | rag-service API docs | `http://localhost:8000/docs` | SSH tunnel | none |
 
-Qdrant, SeaweedFS and the rag-service have no login of their own, so they are never exposed. Until the DNS records exist and the certificates are issued, `https://<node-IP>/` also works, with Traefik's default certificate. Tools: Traefik (routing, basic auth middleware), nginx (chat page proxy), `scripts/motd.sh` (login banner with these URLs and a status per component).
+Langfuse sign-up is closed (`signUpDisabled`): the admin account made by Day 0 is the only way in until another user is added by hand. Qdrant, SeaweedFS and the rag-service have no login of their own, so they are never exposed. Until the DNS records exist and the certificates are issued, `https://<node-IP>/` also works, with Traefik's default certificate. Tools: Traefik (routing, basic auth middleware), nginx (chat page proxy), `scripts/motd.sh` (login banner with these URLs and a status per component).
 
 ACL: allow 22 and 80/443. Langfuse, Qdrant and S3 are not exposed.
 
