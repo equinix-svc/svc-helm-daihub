@@ -166,7 +166,7 @@ def read_cluster(allocatable):
             except Exception:
                 allocatable[name] = 0
         used = cpu_cores(n["usage"]["cpu"])
-        nodes[name] = {"cpu": round(used, 2), "pct": round(100 * used / allocatable[name], 1) if allocatable[name] else None}
+        nodes[name] = {"cpu": round(used, 2), "alloc": allocatable[name], "pct": round(100 * used / allocatable[name], 1) if allocatable[name] else None}
     return elements, nodes, per_pod
 
 

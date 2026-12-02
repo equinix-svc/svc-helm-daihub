@@ -58,6 +58,7 @@ data:
         ("guard_prompt", "LLM Guard: prompt injection", "guard", "/scan/prompt", "/healthz"),
         ("guard_secrets", "LLM Guard: secrets", "guard", "/scan/secrets", "/healthz"),
     ]
+    NODE_CEILING = 95   # percent: one node above this stops the run, whatever the other nodes do
     # pod name prefix -> element shown in the CPU graph
     ELEMENTS = [("analyzer", "Presidio analyzer", "presidio-analyzer-"), ("anonymizer", "Presidio anonymizer", "presidio-anonymizer-"),
                 ("guard", "LLM Guard", "llm-guard-")]
@@ -178,7 +179,7 @@ data:
                 except Exception:
                     allocatable[name] = 0
             used = cpu_cores(n["usage"]["cpu"])
-            nodes[name] = {"cpu": round(used, 2), "pct": round(100 * used / allocatable[name], 1) if allocatable[name] else None}
+            nodes[name] = {"cpu": round(used, 2), "alloc": allocatable[name], "pct": round(100 * used / allocatable[name], 1) if allocatable[name] else None}
         return elements, nodes, per_pod
 
 
@@ -295,10 +296,20 @@ data:
                         elements, nodes, per_pod = read_cluster(self.allocatable)
                         with self.lock:
                             self.cpu.append({"t": round(self.now(), 1), "elements": elements, "nodes": nodes, "pods": per_pod})
-                        worst = max(nodes.items(), key=lambda kv: kv[1]["pct"] or 0, default=None)
-                        hot = hot + 1 if worst and (worst[1]["pct"] or 0) > self.p["cpu_stop_pct"] else 0
+                        limit = self.p["cpu_stop_pct"]
+                        wanted = {t[2] for t in TARGETS if t[0] in self.p["targets"]}
+                        used = {v["node"] for v in per_pod.values() if v["el"] in wanted and v["node"] in nodes}
+                        used = used or set(nodes)                       # node of the pods unknown: look at every node
+                        pct = lambda n: nodes[n]["pct"] or 0
+                        full = bool(used) and all(pct(n) > limit for n in used)       # every node running a tested guardrail is full
+                        worst = max(nodes, key=pct, default=None)
+                        ceiling = worst is not None and pct(worst) > NODE_CEILING     # one node near saturation: protect the other services on it
+                        hot = hot + 1 if full or ceiling else 0
                         if hot >= 2:
-                            self._abort(f"node {worst[0]} above {self.p['cpu_stop_pct']}% CPU ({worst[1]['pct']}%)")
+                            if ceiling and not full:
+                                self._abort(f"node {worst} above {NODE_CEILING}% CPU ({pct(worst)}%), the safety ceiling for one node")
+                            else:
+                                self._abort("every node running the tested guardrails is above %d%% CPU (%s)" % (limit, ", ".join(f"{n} {pct(n)}%" for n in sorted(used))))
                     except Exception as e:
                         with self.lock:
                             self.cpu_error = str(e)[:120]
@@ -755,7 +766,7 @@ data:
         </div>
         <div class="card">
           <h2>Safety</h2>
-          <div class="field" style="margin-top:2px"><label title="The run stops by itself when a node stays above this CPU for two readings in a row, to protect the other services on the node.">Stop when a node CPU is above (%) <span class="val" id="v_cpu_stop_pct"></span></label><input type="range" id="cpu_stop_pct" step="5"></div>
+          <div class="field" style="margin-top:2px"><label title="The run stops by itself when every node that runs a guardrail under test stays above this CPU for two readings in a row (about 10 s). A single node above 95% stops it at once, to protect the other services on that node.">Stop when all nodes are above (%) <span class="val" id="v_cpu_stop_pct"></span></label><input type="range" id="cpu_stop_pct" step="5"></div>
           <div class="kv" id="total"></div>
           <button class="btn red" id="start" type="button">Start run</button>
           <button class="btn" id="stop" type="button" disabled>Stop</button>
@@ -769,7 +780,7 @@ data:
           <div class="cc"><div class="hd"><h3 title="How many requests each guardrail answered every second (all copies together). A curve that stops rising while users go up has reached its capacity.">Requests per second</h3></div><div class="cv"><canvas id="c_rps"></canvas></div><div class="legend" id="lg_rps"></div><div class="tip"></div></div>
           <div class="cc"><div class="hd"><h3 title="p95: 95% of the requests were faster than this value and 1 in 20 was slower. Compare it with the first stage, when nothing waits: a p95 that keeps growing while requests per second stays flat means requests are queueing.">Latency p95 (ms)</h3></div><div class="cv"><canvas id="c_p95"></canvas></div><div class="legend" id="lg_p95"></div><div class="tip"></div></div>
           <div class="cc"><div class="hd"><h3 title="CPU used on each node, in percent of the node (all the pods on it, not only the guardrails). The red line is the stop limit of the Safety card.">CPU per node (%)</h3></div><div class="cv"><canvas id="c_node"></canvas></div><div class="legend" id="lg_node"></div><div class="tip"></div></div>
-          <div class="cc"><div class="hd"><h3 title="CPU used by each guardrail pod, in cores (1 core = one fully busy CPU), from the Kubernetes metrics API (refreshed about every 15 s). The node of each pod is in the name. Two curves of one colour are the two copies of a guardrail: if one is much higher, the load is not shared evenly.">CPU per pod</h3></div><div class="cv"><canvas id="c_cpu"></canvas></div><div class="legend" id="lg_cpu"></div><div class="tip"></div></div>
+          <div class="cc"><div class="hd"><h3 title="CPU used by each guardrail pod, in cores (1 core = one fully busy CPU), from the Kubernetes metrics API (refreshed about every 15 s). The node of each pod is in the name. The dashed line is the total CPU of one node: a pod cannot go above it. Two curves of one colour are the two copies of a guardrail: if one is much higher, the load is not shared evenly.">CPU per guardrail pod</h3></div><div class="cv"><canvas id="c_cpu"></canvas></div><div class="legend" id="lg_cpu"></div><div class="tip"></div></div>
         </div>
         <h3 class="sec">Ramp results</h3>
         <div class="table" id="tbl"><div class="empty">No run yet.</div></div>
@@ -907,7 +918,8 @@ data:
         g.fillStyle = dim; g.textAlign = "right"; g.fillText(+v.toFixed(v < 10 ? 2 : 0), L - 6, y + 3);
       }
       if (o.unit) { g.fillStyle = "#c9c6cf"; g.textAlign = "right"; g.fillText("(" + o.unit + ")", L - 6, T + ph / 8 + 4); }
-      if (o.limit) { g.strokeStyle = "#e5484d"; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(L, Y(o.limit)); g.lineTo(w - R, Y(o.limit)); g.stroke(); g.setLineDash([]); }
+      if (o.limit) { g.strokeStyle = "#e5484d"; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(L, Y(o.limit)); g.lineTo(w - R, Y(o.limit)); g.stroke(); g.setLineDash([]);
+        if (o.limitLabel) { g.fillStyle = "#ff8f9a"; g.textAlign = "right"; g.fillText(o.limitLabel, w - R - 4, Y(o.limit) - 4); } }
       const step = xmax <= 60 ? 10 : xmax <= 150 ? 20 : xmax <= 300 ? 60 : 120;
       g.textAlign = "center";
       for (let t = 0; t <= xmax; t += step) { g.fillStyle = dim; g.fillText(t + "s", X(t), h - 6); }
@@ -977,6 +989,7 @@ data:
       const sc = podNames.length ? podNames.map(([name, m]) => { const k = seen[m.el] = (seen[m.el] || 0) + 1;
           return { id: "pod_" + name, label: podLabel(m, k), color: col(m.el), dash: k % 2 === 0, pts: cpuS.filter(c => c.pods && c.pods[name]).map(c => [c.t, c.pods[name].cpu]) }; })
         : cfg.elements.map(e => ({ id: "cpu_" + e.id, label: e.label, color: col(e.id), pts: cpuS.map(c => [c.t, c.elements[e.id].cpu]) }));
+      const allocCores = Math.max(0, ...cpuS.flatMap(c => Object.values(c.nodes || {}).map(n => n.alloc || (n.pct > 5 ? Math.round(n.cpu * 100 / n.pct) : 0))));
       const nodeNames = [...new Set(cpuS.flatMap(c => Object.keys(c.nodes || {})))].sort();
       const sn = nodeNames.map((n, i) => ({ id: "node_" + n, label: nodeShort(n), color: NODE_COLORS[i % NODE_COLORS.length], pts: cpuS.filter(c => c.nodes[n]).map(c => [c.t, c.nodes[n].pct || 0]) }));
       const steps = D ? (D.steps || []).map(s => ({ t0: s.t0, workers: s.workers })) : [];
@@ -986,8 +999,8 @@ data:
       legend("lg_rps", sr); legend("lg_p95", sp); legend("lg_cpu", sc); legend("lg_node", sn);
       chart($("c_rps"), sr, { xmax, steps: uniq, stage, unit: "req/s", fmt: v => v + " req/s" });
       chart($("c_p95"), sp, { xmax, steps: uniq, stage, unit: "ms", fmt: v => Math.round(v) + " ms" });
-      chart($("c_cpu"), sc, { xmax, steps: uniq, stage, unit: "cpu", fmt: v => v.toFixed(2) + " cores" });
-      chart($("c_node"), sn, { xmax, steps: uniq, stage, unit: "%", limit: D && D.params ? D.params.cpu_stop_pct : 0, fmt: v => v.toFixed(1) + " %" });
+      chart($("c_cpu"), sc, { xmax, steps: uniq, stage, unit: "cpu", limit: allocCores, limitLabel: allocCores ? allocCores + " cpu: a whole node" : "", fmt: v => v.toFixed(2) + " cores" });
+      chart($("c_node"), sn, { xmax, steps: uniq, stage, unit: "%", limit: D && D.params ? D.params.cpu_stop_pct : 0, limitLabel: D && D.params ? "stop limit " + D.params.cpu_stop_pct + " %" : "", fmt: v => v.toFixed(1) + " %" });
       paintTotals();
       paintTable(tl, running);
       verdict(tl, running);
