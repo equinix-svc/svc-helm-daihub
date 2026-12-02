@@ -1228,6 +1228,13 @@ data:
       body.light button.go { color: #fff; } body.light button.go:hover:not(:disabled) { background: #0b8ed0; color: #fff; }
       button.danger { border-color: var(--alarm); color: var(--alarm); } button.danger:hover:not(:disabled) { background: var(--alarm); color: #fff; }
       .note { color: var(--dim); font-size: 10px; line-height: 1.6; margin-top: 8px; }
+      #verdict { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+      #verdict h4 { margin: 0 0 8px; font: 700 10px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--text); }
+      #verdict .v { margin-bottom: 8px; line-height: 1.55; font-size: 11px; }
+      #verdict .tag { display: inline-block; padding: 0 6px; margin-right: 6px; border: 1px solid currentColor; font: 700 9px var(--mono); letter-spacing: .12em; }
+      #verdict .ok { color: var(--mint); } #verdict .watch { color: var(--amber); } #verdict .bad { color: var(--alarm); }
+      #verdict .x { color: var(--dim); }
+      [title] { cursor: help; }
       #msg { color: var(--amber); font-size: 11px; line-height: 1.5; min-height: 16px; margin: 4px 0; }
       #total { color: var(--dim); font-size: 10px; letter-spacing: .06em; margin: 2px 0 10px; line-height: 1.5; }
       #charts { display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 10px; min-height: 0; }
@@ -1266,29 +1273,30 @@ data:
       <aside class="panel" id="left">
         <details class="sec" open><summary>Targets</summary><div id="targets"></div></details>
         <details class="sec" open><summary>Load</summary>
-          <div class="f"><label>Parallel workers, first step <span class="chip" id="v_workers_start"></span></label><input type="range" id="workers_start"></div>
-          <div class="f"><label>Parallel workers, last step <span class="chip" id="v_workers_end"></span></label><input type="range" id="workers_end"></div>
-          <div class="f"><label>Steps <span class="chip" id="v_steps"></span></label><input type="range" id="steps"></div>
-          <div class="f"><label>Seconds per step <span class="chip" id="v_step_seconds"></span></label><input type="range" id="step_seconds"></div>
-          <div class="f"><label>Pause between requests (ms) <span class="chip" id="v_think_ms"></span></label><input type="range" id="think_ms" step="10"></div>
+          <div class="f"><label title="A worker is one virtual user: it sends a request, waits for the answer, then sends the next one. 8 workers means 8 requests in flight at the same time on each selected guardrail. Workers are not pods.">Parallel workers, first step <span class="chip" id="v_workers_start"></span></label><input type="range" id="workers_start"></div>
+          <div class="f"><label title="Workers in the last step. The steps in between rise evenly from the first value to this one.">Parallel workers, last step <span class="chip" id="v_workers_end"></span></label><input type="range" id="workers_end"></div>
+          <div class="f"><label title="A step is one load level, held for the seconds you set. A ramp climbs from step to step; the dashed lines on the charts mark each new step.">Steps <span class="chip" id="v_steps"></span></label><input type="range" id="steps"></div>
+          <div class="f"><label title="How long each load level is held. The first 20% of a step is ignored in its average, as warm-up.">Seconds per step <span class="chip" id="v_step_seconds"></span></label><input type="range" id="step_seconds"></div>
+          <div class="f"><label title="Wait after each answer before the next request. 0 is the hardest load; a pause makes the load more like real users.">Pause between requests (ms) <span class="chip" id="v_think_ms"></span></label><input type="range" id="think_ms" step="10"></div>
         </details>
         <details class="sec" open><summary>Payload</summary>
-          <div class="f"><label>Text length (characters) <span class="chip" id="v_text_len"></span></label><input type="range" id="text_len" step="50"></div>
-          <div class="f"><label>Sensitive content (%) <span class="chip" id="v_sensitive_pct"></span></label><input type="range" id="sensitive_pct" step="5"></div>
+          <div class="f"><label title="Size of each test text. Longer texts cost more CPU, especially for LLM Guard.">Text length (characters) <span class="chip" id="v_text_len"></span></label><input type="range" id="text_len" step="50"></div>
+          <div class="f"><label title="Share of each text that is personal data (Presidio), an injection phrase (prompt scan) or a fake secret (secrets scan).">Sensitive content (%) <span class="chip" id="v_sensitive_pct"></span></label><input type="range" id="sensitive_pct" step="5"></div>
         </details>
         <details class="sec" open><summary>Safety</summary>
-          <div class="f"><label>Stop when a node CPU is above (%) <span class="chip" id="v_cpu_stop_pct"></span></label><input type="range" id="cpu_stop_pct" step="5"></div>
+          <div class="f"><label title="The run stops by itself when a node stays above this CPU for two readings in a row, to protect the other services on the node.">Stop when a node CPU is above (%) <span class="chip" id="v_cpu_stop_pct"></span></label><input type="range" id="cpu_stop_pct" step="5"></div>
         </details>
         <div id="total"></div>
-        <div class="btns3"><button class="b" data-preset="smoke">Smoke</button><button class="b" data-preset="ramp">Ramp</button><button class="b" data-preset="soak">Soak</button></div>
+        <div class="btns3"><button class="b" data-preset="smoke" title="Smoke: a quick check that every guardrail answers (2 workers, 15 s).">Smoke</button><button class="b" data-preset="ramp" title="Ramp: load rises step by step (1 to 16 workers, 5 steps of 30 s) to find the point where a guardrail stops scaling.">Ramp</button><button class="b" data-preset="soak" title="Soak: a steady moderate load (8 workers, 50 ms pause, 60 s) to see if latency or CPU drift. A run is limited to 8 minutes.">Soak</button></div>
         <div class="btns"><button class="b go" id="start">Start run</button><button class="b danger" id="stop" disabled>Stop</button></div>
         <div id="msg"></div>
+        <div id="verdict"></div>
         <div class="note">Everyone with the link can watch. Starting a run asks for the admin login. Test texts are synthetic. The run stops by itself on a busy node, failing guardrails or a silent gateway.</div>
       </aside>
       <section id="charts">
-        <div class="card"><div class="hd"><h3>Requests per second</h3><div class="legend" id="lg_rps"></div></div><div class="cv"><canvas id="c_rps"></canvas></div><div class="tip"></div></div>
-        <div class="card"><div class="hd"><h3>Latency p95 (ms)</h3><div class="legend" id="lg_p95"></div></div><div class="cv"><canvas id="c_p95"></canvas></div><div class="tip"></div></div>
-        <div class="card"><div class="hd"><h3>CPU of the guardrail pods (cores, all copies)</h3><div class="legend" id="lg_cpu"></div></div><div class="cv"><canvas id="c_cpu"></canvas></div><div class="tip"></div></div>
+        <div class="card"><div class="hd"><h3 title="How many requests each guardrail answered every second (all copies together). A curve that stops rising while workers go up has reached its capacity.">Requests per second</h3><div class="legend" id="lg_rps"></div></div><div class="cv"><canvas id="c_rps"></canvas></div><div class="tip"></div></div>
+        <div class="card"><div class="hd"><h3 title="p95: 95% of the requests were faster than this value and 1 in 20 was slower. Compare it with the first step, when nothing waits: a p95 that keeps growing while requests per second stays flat means requests are queueing.">Latency p95 (ms)</h3><div class="legend" id="lg_p95"></div></div><div class="cv"><canvas id="c_p95"></canvas></div><div class="tip"></div></div>
+        <div class="card"><div class="hd"><h3 title="CPU used by all copies of each guardrail, from the Kubernetes metrics API (refreshed about every 15 s). 1 core = one fully busy CPU.">CPU of the guardrail pods (cores, all copies)</h3><div class="legend" id="lg_cpu"></div></div><div class="cv"><canvas id="c_cpu"></canvas></div><div class="tip"></div></div>
       </section>
       <aside class="panel" id="right">
         <h3>Run</h3>
@@ -1354,8 +1362,8 @@ data:
     function merge(s) {
       if (s.state === "idle") { D = null; return; }
       if (!D || s.id !== runId) { D = { series: {}, cpu: [] }; runId = s.id; lastT = 0; }
-      for (const k of Object.keys(s.series || {})) D.series[k] = (D.series[k] || []).concat(s.series[k]);
-      D.cpu = D.cpu.concat(s.cpu || []);
+      for (const k of Object.keys(s.series || {})) { const have = D.series[k] || [], from = have.length ? have[have.length - 1].t : 0; D.series[k] = have.concat(s.series[k].filter(x => x.t > from)); }
+      { const from = D.cpu.length ? D.cpu[D.cpu.length - 1].t : -1; D.cpu = D.cpu.concat((s.cpu || []).filter(x => x.t > from)); }
       for (const k of ["state", "reason", "params", "steps", "step_now", "totals", "t", "cpu_error"]) D[k] = s[k];
       const t = Math.max(lastT, ...Object.values(D.series).map(a => a.length ? a[a.length - 1].t : 0), D.cpu.length ? D.cpu[D.cpu.length - 1].t : 0);
       lastT = t;
@@ -1454,6 +1462,7 @@ data:
       chart($("c_p95"), sp, { xmax, steps: uniq, fmt: v => Math.round(v) + " ms" });
       chart($("c_cpu"), sc, { xmax, steps: uniq, fmt: v => v.toFixed(2) + " cores" });
       paintRight(tl, running);
+      verdict(tl, running);
     }
 
     function paintRight(tl, running) {
@@ -1481,6 +1490,37 @@ data:
         if (s.length > 1) find.push(`<b>${esc(t.label)}</b> still scales up to ${s[s.length - 1].workers} workers (${s[s.length - 1].rows[t.id].rps} req/s)`);
       });
       $("find").innerHTML = find.length ? find.join("<br>") : '<span class="empty">' + (running ? "Needs at least two finished steps." : "Run at least two steps to see it.") + "</span>";
+    }
+
+    // ---------------------------------------------------------------- reading the result
+    function verdict(tl, running) {
+      const box = $("verdict");
+      if (!D || !D.steps || !D.steps.length) { box.innerHTML = ""; return; }
+      if (D.steps.length < 2) { box.innerHTML = '<h4>Reading the result</h4><div class="v x">' + (running ? "Needs at least two finished steps." : "Run at least two steps for advice.") + "</div>"; return; }
+      const rows = [], bad = [], watch = [];
+      tl.forEach(t => {
+        const st = D.steps.filter(x => x.rows[t.id]); if (st.length < 2) return;
+        const base = st[0].rows[t.id], last = st[st.length - 1].rows[t.id];
+        const peak = Math.max(...st.map(x => x.rows[t.id].rps));
+        let knee = null;
+        for (let i = 1; i < st.length; i++) if (st[i].workers >= st[i - 1].workers * 1.25 && st[i - 1].rows[t.id].rps > 0 && st[i].rows[t.id].rps < st[i - 1].rows[t.id].rps * 1.1) { knee = st[i - 1]; break; }
+        const fmt = v => v == null ? "-" : Math.round(v).toLocaleString();
+        const p = `p95 ${fmt(base.p95)} to ${fmt(last.p95)} ms`;
+        let cls = "ok", tag = "OK", txt;
+        if (peak < 5 || (last.p95 || 0) > 5000) { cls = "bad"; tag = "BOTTLENECK"; txt = `${peak < 10 ? peak.toFixed(1) : fmt(peak)} req/s at best, ${p}. Requests wait seconds.`; bad.push(t); }
+        else if (knee && (last.p95 || 0) > 3 * (base.p95 || 1) && (last.p95 || 0) > 200) { cls = "watch"; tag = "WATCH"; txt = `about ${fmt(peak)} req/s, flat from ${knee.workers} workers, ${p}. More concurrency only adds waiting; stay at ${knee.workers} or less.`; watch.push(t); }
+        else txt = `${fmt(peak)} req/s${knee ? ", flat from " + knee.workers + " workers" : ""}, ${p}. No concern.`;
+        rows.push(`<div class="v"><span class="tag ${cls}">${tag}</span><b>${esc(t.label)}</b>: ${txt}</div>`);
+      });
+      const ids = tl.map(t => t.id), notes = [];
+      const gp = D.steps.map(s => (s.rows.guard_prompt || {}).rps || 0), gs = D.steps.map(s => (s.rows.guard_secrets || {}).rps || 0);
+      if (ids.includes("guard_prompt") && ids.includes("guard_secrets") && Math.max(...gp) < 5 && Math.max(...gs) > 20)
+        notes.push("The two LLM Guard scans share the same pods. The fast secrets scans took most of the CPU and starved the slow prompt scan, so its figure is probably worse than real life. Run each one alone before judging it.");
+      else if (bad.length) notes.push("Run the bottleneck alone, with fewer workers, to see its real limit.");
+      if (watch.length && !bad.length) notes.push("To raise capacity add copies of the guardrail; each copy brings its own CPU, until a node runs out.");
+      const node = Math.max(0, ...D.steps.map(s => s.node_pct || 0));
+      if (node) notes.push(`Highest node CPU: ${node} % (limit ${D.params.cpu_stop_pct} %).`);
+      box.innerHTML = "<h4>Reading the result</h4>" + rows.join("") + notes.map(n => `<div class="v x">${esc(n)}</div>`).join("");
     }
 
     // ---------------------------------------------------------------- start
