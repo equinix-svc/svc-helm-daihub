@@ -950,9 +950,8 @@ data:
     }
 
     const NODE_COLORS = ["#b794f4", "#ffd166", "#4dd0c4", "#ff8fa3", "#9aa5b1"];
-    const nodeShort = n => (n || "?").replace(/^svc-dai-/, "").replace(/\..*$/, "");
-    const podShort = name => name.split("-").pop();
-    const podLabel = (m, name) => `${SHORT[m.el] || m.el} ${nodeShort(m.node)}.${podShort(name)}`;
+    const nodeShort = n => { const h = (n || "?").replace(/\..*$/, ""), m = h.match(/(\d+)$/); return m ? "node " + (+m[1]) : h; };
+    const podLabel = (m, k) => `${SHORT[m.el] || m.el} ${nodeShort(m.node)}.pod ${k}`;
     function podList(entries) {   // [[pod name, {el, node}], ...] -> unique pods, ordered by guardrail then name
       const order = cfg.elements.map(e => e.id), map = {};
       entries.forEach(([k, v]) => { map[k] = { el: v.el, node: v.node }; });
@@ -976,7 +975,7 @@ data:
       const cpuS = (D && D.cpu) || [], podNames = podList(cpuS.flatMap(c => Object.entries(c.pods || {})));
       const seen = {};
       const sc = podNames.length ? podNames.map(([name, m]) => { const k = seen[m.el] = (seen[m.el] || 0) + 1;
-          return { id: "pod_" + name, label: podLabel(m, name), color: col(m.el), dash: k % 2 === 0, pts: cpuS.filter(c => c.pods && c.pods[name]).map(c => [c.t, c.pods[name].cpu]) }; })
+          return { id: "pod_" + name, label: podLabel(m, k), color: col(m.el), dash: k % 2 === 0, pts: cpuS.filter(c => c.pods && c.pods[name]).map(c => [c.t, c.pods[name].cpu]) }; })
         : cfg.elements.map(e => ({ id: "cpu_" + e.id, label: e.label, color: col(e.id), pts: cpuS.map(c => [c.t, c.elements[e.id].cpu]) }));
       const nodeNames = [...new Set(cpuS.flatMap(c => Object.keys(c.nodes || {})))].sort();
       const sn = nodeNames.map((n, i) => ({ id: "node_" + n, label: nodeShort(n), color: NODE_COLORS[i % NODE_COLORS.length], pts: cpuS.filter(c => c.nodes[n]).map(c => [c.t, c.nodes[n].pct || 0]) }));
@@ -1067,7 +1066,7 @@ data:
         const v = Object.entries(lastS.pod_cpu || {}).filter(([k]) => (lastS.pods[k] || {}).el === e.id);
         if (v.length < 2) return;
         const hi = v.reduce((a, b) => b[1] > a[1] ? b : a), lo = v.reduce((a, b) => b[1] < a[1] ? b : a);
-        if (hi[1] >= 0.3 && hi[1] > 1.6 * Math.max(lo[1], 0.05)) notes.push(`${e.label}: the load is uneven in the last stage (${nodeShort(lastS.pods[hi[0]].node)} ${hi[1].toFixed(2)} cores, ${nodeShort(lastS.pods[lo[0]].node)} ${lo[1].toFixed(2)} cores). Requests stay on the copy they first reached, so a few users share badly.`);
+        if (hi[1] >= 0.3 && hi[1] > 1.6 * Math.max(lo[1], 0.05)) notes.push(`${e.label}: the load is uneven in the last stage (${nodeShort(lastS.pods[hi[0]].node)}: ${hi[1].toFixed(2)} cores, ${nodeShort(lastS.pods[lo[0]].node)}: ${lo[1].toFixed(2)} cores). Requests stay on the copy they first reached, so a few users share badly.`);
       });
       const node = Math.max(0, ...D.steps.map(s => s.node_pct || 0));
       if (node) notes.push(`Highest node CPU: ${node} % (limit ${D.params.cpu_stop_pct} %).`);

@@ -45,6 +45,7 @@ TARGETS = [
     ("guard_prompt", "LLM Guard: prompt injection", "guard", "/scan/prompt", "/healthz"),
     ("guard_secrets", "LLM Guard: secrets", "guard", "/scan/secrets", "/healthz"),
 ]
+NODE_CEILING = 95   # percent: one node above this stops the run, whatever the other nodes do
 # pod name prefix -> element shown in the CPU graph
 ELEMENTS = [("analyzer", "Presidio analyzer", "presidio-analyzer-"), ("anonymizer", "Presidio anonymizer", "presidio-anonymizer-"),
             ("guard", "LLM Guard", "llm-guard-")]
@@ -282,10 +283,20 @@ class Run:
                     elements, nodes, per_pod = read_cluster(self.allocatable)
                     with self.lock:
                         self.cpu.append({"t": round(self.now(), 1), "elements": elements, "nodes": nodes, "pods": per_pod})
-                    worst = max(nodes.items(), key=lambda kv: kv[1]["pct"] or 0, default=None)
-                    hot = hot + 1 if worst and (worst[1]["pct"] or 0) > self.p["cpu_stop_pct"] else 0
+                    limit = self.p["cpu_stop_pct"]
+                    wanted = {t[2] for t in TARGETS if t[0] in self.p["targets"]}
+                    used = {v["node"] for v in per_pod.values() if v["el"] in wanted and v["node"] in nodes}
+                    used = used or set(nodes)                       # node of the pods unknown: look at every node
+                    pct = lambda n: nodes[n]["pct"] or 0
+                    full = bool(used) and all(pct(n) > limit for n in used)       # every node running a tested guardrail is full
+                    worst = max(nodes, key=pct, default=None)
+                    ceiling = worst is not None and pct(worst) > NODE_CEILING     # one node near saturation: protect the other services on it
+                    hot = hot + 1 if full or ceiling else 0
                     if hot >= 2:
-                        self._abort(f"node {worst[0]} above {self.p['cpu_stop_pct']}% CPU ({worst[1]['pct']}%)")
+                        if ceiling and not full:
+                            self._abort(f"node {worst} above {NODE_CEILING}% CPU ({pct(worst)}%), the safety ceiling for one node")
+                        else:
+                            self._abort("every node running the tested guardrails is above %d%% CPU (%s)" % (limit, ", ".join(f"{n} {pct(n)}%" for n in sorted(used))))
                 except Exception as e:
                     with self.lock:
                         self.cpu_error = str(e)[:120]
