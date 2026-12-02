@@ -38,6 +38,7 @@
   .checks label { display:flex; align-items:center; gap:9px; font-size:13px; padding:4px 0; cursor:pointer; color:var(--side-text); }
   .checks input { accent-color:var(--green); width:15px; height:15px; margin:0; cursor:pointer; }
   .checks input:disabled { cursor:default; } .checks label:has(input:disabled) { opacity:.5; cursor:default; }
+  .checks label.soon { color:#7c7e84; cursor:default; } .checks label.soon input { cursor:default; } .checks label.soon i { background:#5a5c61; } .checks label.soon em { font-style:normal; font-size:11px; border:1px solid #5a5c61; border-radius:2px; padding:0 5px; margin-left:2px; }
   .checks i { width:14px; height:3px; display:inline-block; flex:none; }
   .chips { display:flex; flex-wrap:wrap; gap:6px; margin:2px 0 6px 32px; align-items:center; }
   .chip { background:var(--chip); color:#e6e6e6; font-size:12px; padding:3px 9px; border-radius:2px; }
@@ -76,8 +77,8 @@
   .cc.wide { grid-column:1 / -1; }
   .cc .hd { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:6px; }
   .cc h3 { margin:0; color:#c9c6cf; font-size:13px; font-weight:500; letter-spacing:.04em; text-transform:uppercase; }
-  .cc .legend { display:flex; gap:6px; flex-wrap:wrap; margin-left:auto; }
-  .cc .legend button { border:0; font:12px var(--font); padding:3px 9px; border-radius:2px; background:var(--chip); color:#e6e6e6; cursor:pointer; display:inline-flex; align-items:center; gap:7px; }
+  .cc .legend { display:flex; flex-direction:column; align-items:flex-start; gap:1px; margin:8px 0 2px; }
+  .cc .legend button { border:0; font:12px var(--font); padding:2px 0; background:none; color:#e6e6e6; cursor:pointer; display:inline-flex; align-items:center; gap:8px; }
   .cc .legend button.off { opacity:.4; text-decoration:line-through; } .cc .legend i { width:14px; height:3px; display:inline-block; }
   .cv { position:relative; height:230px; } .cv canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
   .tip { position:absolute; pointer-events:none; background:#1f2023; border:1px solid #55575c; padding:6px 9px; font-size:12px; line-height:1.5; color:#fff; display:none; z-index:3; white-space:nowrap; }
@@ -139,10 +140,10 @@
   <main>
     <div class="floats"><button class="fbtn" id="refresh" type="button">Refresh</button></div>
     <div id="charts">
-      <div class="cc"><div class="hd"><h3 title="How many requests each guardrail answered every second (all copies together). A curve that stops rising while users go up has reached its capacity.">Requests per second</h3><div class="legend" id="lg_rps"></div></div><div class="cv"><canvas id="c_rps"></canvas></div><div class="tip"></div></div>
-      <div class="cc"><div class="hd"><h3 title="p95: 95% of the requests were faster than this value and 1 in 20 was slower. Compare it with the first stage, when nothing waits: a p95 that keeps growing while requests per second stays flat means requests are queueing.">Latency p95 (ms)</h3><div class="legend" id="lg_p95"></div></div><div class="cv"><canvas id="c_p95"></canvas></div><div class="tip"></div></div>
-      <div class="cc"><div class="hd"><h3 title="CPU used by each guardrail pod, in cores (1 core = one fully busy CPU), from the Kubernetes metrics API (refreshed about every 15 s). The node of each pod is in the name. Two curves of one colour are the two copies of a guardrail: if one is much higher, the load is not shared evenly.">CPU per pod (cores)</h3><div class="legend" id="lg_cpu"></div></div><div class="cv"><canvas id="c_cpu"></canvas></div><div class="tip"></div></div>
-      <div class="cc"><div class="hd"><h3 title="CPU used on each node, in percent of the node (all the pods on it, not only the guardrails). The red line is the stop limit of the Safety card.">CPU per node (%)</h3><div class="legend" id="lg_node"></div></div><div class="cv"><canvas id="c_node"></canvas></div><div class="tip"></div></div>
+      <div class="cc"><div class="hd"><h3 title="How many requests each guardrail answered every second (all copies together). A curve that stops rising while users go up has reached its capacity.">Requests per second</h3></div><div class="cv"><canvas id="c_rps"></canvas></div><div class="legend" id="lg_rps"></div><div class="tip"></div></div>
+      <div class="cc"><div class="hd"><h3 title="p95: 95% of the requests were faster than this value and 1 in 20 was slower. Compare it with the first stage, when nothing waits: a p95 that keeps growing while requests per second stays flat means requests are queueing.">Latency p95 (ms)</h3></div><div class="cv"><canvas id="c_p95"></canvas></div><div class="legend" id="lg_p95"></div><div class="tip"></div></div>
+      <div class="cc"><div class="hd"><h3 title="CPU used on each node, in percent of the node (all the pods on it, not only the guardrails). The red line is the stop limit of the Safety card.">CPU per node (%)</h3></div><div class="cv"><canvas id="c_node"></canvas></div><div class="legend" id="lg_node"></div><div class="tip"></div></div>
+      <div class="cc"><div class="hd"><h3 title="CPU used by each guardrail pod, in cores (1 core = one fully busy CPU), from the Kubernetes metrics API (refreshed about every 15 s). The node of each pod is in the name. Two curves of one colour are the two copies of a guardrail: if one is much higher, the load is not shared evenly.">CPU per pod</h3></div><div class="cv"><canvas id="c_cpu"></canvas></div><div class="legend" id="lg_cpu"></div><div class="tip"></div></div>
     </div>
     <h3 class="sec">Ramp results</h3>
     <div class="table" id="tbl"><div class="empty">No run yet.</div></div>
@@ -324,7 +325,8 @@ function legend(id, items) {
 
 const NODE_COLORS = ["#b794f4", "#ffd166", "#4dd0c4", "#ff8fa3", "#9aa5b1"];
 const nodeShort = n => (n || "?").replace(/^svc-dai-/, "").replace(/\..*$/, "");
-const podLabel = m => `${SHORT[m.el] || m.el} · ${nodeShort(m.node)}`;
+const podShort = name => name.split("-").pop();
+const podLabel = (m, name) => `${SHORT[m.el] || m.el} ${nodeShort(m.node)}.${podShort(name)}`;
 function podList(entries) {   // [[pod name, {el, node}], ...] -> unique pods, ordered by guardrail then name
   const order = cfg.elements.map(e => e.id), map = {};
   entries.forEach(([k, v]) => { map[k] = { el: v.el, node: v.node }; });
@@ -339,7 +341,7 @@ function paintAll() {
   $("reason").textContent = D && D.reason ? D.reason : ""; $("reason").className = "crumb " + (st === "aborted" || st === "failed" ? "bad" : "warn");
   if (viewing) { $("dot").className = "dot"; $("status").textContent = "Saved run"; $("reason").className = "crumb warn"; $("reason").textContent = `Viewing the run of ${fmtDate(viewing)}${D && D.reason ? ": " + D.reason : ""}. Choose "Latest run" to go back.`; }
   $("start").disabled = running; $("stop").disabled = !running;
-  document.querySelectorAll("aside input").forEach(i => { i.disabled = running || (i.id === "workers_end" && +$("steps").value === 1); });
+  document.querySelectorAll("aside input:not([data-soon])").forEach(i => { i.disabled = running || (i.id === "workers_end" && +$("steps").value === 1); });
   document.querySelectorAll("#targets button, #presets button").forEach(b => { b.disabled = running; });
 
   const tl = cfg.targets.filter(t => D ? (D.params.targets || []).includes(t.id) : true);
@@ -348,7 +350,7 @@ function paintAll() {
   const cpuS = (D && D.cpu) || [], podNames = podList(cpuS.flatMap(c => Object.entries(c.pods || {})));
   const seen = {};
   const sc = podNames.length ? podNames.map(([name, m]) => { const k = seen[m.el] = (seen[m.el] || 0) + 1;
-      return { id: "pod_" + name, label: podLabel(m), color: col(m.el), dash: k % 2 === 0, pts: cpuS.filter(c => c.pods && c.pods[name]).map(c => [c.t, c.pods[name].cpu]) }; })
+      return { id: "pod_" + name, label: podLabel(m, name), color: col(m.el), dash: k % 2 === 0, pts: cpuS.filter(c => c.pods && c.pods[name]).map(c => [c.t, c.pods[name].cpu]) }; })
     : cfg.elements.map(e => ({ id: "cpu_" + e.id, label: e.label, color: col(e.id), pts: cpuS.map(c => [c.t, c.elements[e.id].cpu]) }));
   const nodeNames = [...new Set(cpuS.flatMap(c => Object.keys(c.nodes || {})))].sort();
   const sn = nodeNames.map((n, i) => ({ id: "node_" + n, label: nodeShort(n), color: NODE_COLORS[i % NODE_COLORS.length], pts: cpuS.filter(c => c.nodes[n]).map(c => [c.t, c.nodes[n].pct || 0]) }));
@@ -359,7 +361,7 @@ function paintAll() {
   legend("lg_rps", sr); legend("lg_p95", sp); legend("lg_cpu", sc); legend("lg_node", sn);
   chart($("c_rps"), sr, { xmax, steps: uniq, stage, unit: "req/s", fmt: v => v + " req/s" });
   chart($("c_p95"), sp, { xmax, steps: uniq, stage, unit: "ms", fmt: v => Math.round(v) + " ms" });
-  chart($("c_cpu"), sc, { xmax, steps: uniq, stage, unit: "cores", fmt: v => v.toFixed(2) + " cores" });
+  chart($("c_cpu"), sc, { xmax, steps: uniq, stage, unit: "cpu", fmt: v => v.toFixed(2) + " cores" });
   chart($("c_node"), sn, { xmax, steps: uniq, stage, unit: "%", limit: D && D.params ? D.params.cpu_stop_pct : 0, fmt: v => v.toFixed(1) + " %" });
   paintTotals();
   paintTable(tl, running);
@@ -457,6 +459,9 @@ async function init() {
     b.firstChild.onchange = e => { sel[t.id] = e.target.checked; refreshTotal(); };
     T.appendChild(b);
   });
+  const soon = document.createElement("label"); soon.className = "soon"; soon.title = "Not available yet";
+  soon.innerHTML = '<input type="checkbox" data-soon disabled><i></i>Palo Alto Prisma AIRS <em>coming soon</em>';
+  T.appendChild(soon);
   for (const [id, lim] of Object.entries(SLIDERS)) {
     const el = $(id), l = cfg.limits[lim];
     el.min = l[0]; el.max = l[1]; el.value = cfg.defaults[id];
