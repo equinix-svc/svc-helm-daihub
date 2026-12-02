@@ -45,8 +45,10 @@ TARGETS = [
     ("guard_prompt", "LLM Guard: prompt injection", "guard", "/scan/prompt", "/healthz"),
     ("guard_secrets", "LLM Guard: secrets", "guard", "/scan/secrets", "/healthz"),
 ]
-ENGINES = ('pytorch', 'onnx')    # LLM Guard prompt-injection engines the bench can ask for (X-Engine header)
-ONNX_LOAD_SECONDS = 300         # time allowed for the ONNX engine to download and load on every pod
+ENGINES = ('pytorch', 'onnx', 'onnx-int8')    # LLM Guard prompt-injection engines the bench can ask for (X-Engine header)
+ENGINE_LABEL = {'pytorch': 'PyTorch', 'onnx': 'ONNX', 'onnx-int8': 'ONNX int8'}
+ONNX_LOAD_SECONDS = 300         # time allowed for an ONNX engine to download and load on every pod (int8 also quantizes the first time)
+INT8_LOAD_SECONDS = 900
 NODE_CEILING = 95   # percent: one node above this stops the run, whatever the other nodes do
 # pod name prefix -> element shown in the CPU graph
 ELEMENTS = [("analyzer", "Presidio analyzer", "presidio-analyzer-"), ("anonymizer", "Presidio anonymizer", "presidio-anonymizer-"),
@@ -388,9 +390,10 @@ class Run:
                                "pod_cpu": {k: round(sum(v) / len(v), 2) for k, v in pod_cpu.items()},
                                "node_avg": {k: round(sum(v) / len(v), 1) for k, v in node_avg.items()}})
 
-    def prepare_onnx(self):
-        """Ask every LLM Guard pod to load the ONNX engine and wait until all are ready (the first load downloads the
-        weights, about 740 MB). Returns an error text, or None."""
+    def prepare_engine(self):
+        """Ask every LLM Guard pod to load the engine of the run and wait until all are ready (the first ONNX load downloads
+        about 740 MB, the first int8 load also quantizes the model). Returns an error text, or None."""
+        name, label = self.p["engine"], ENGINE_LABEL[self.p["engine"]]
         try:
             urls = guard_pod_urls()
         except Exception as e:
@@ -399,27 +402,30 @@ class Run:
             return "no LLM Guard pod found"
         for u in urls:
             try:
-                urllib.request.urlopen(urllib.request.Request(u + "/engine/onnx/load", b"{}", {"Content-Type": "application/json"}), timeout=5).read()
+                urllib.request.urlopen(urllib.request.Request(f"{u}/engine/{name}/load", b"{}", {"Content-Type": "application/json"}), timeout=5).read()
             except Exception as e:
-                return f"could not ask {u} to load ONNX: {str(e)[:80]}"
-        deadline = time.time() + ONNX_LOAD_SECONDS
+                return f"could not ask {u} to load {label}: {str(e)[:80]}"
+        deadline = time.time() + (INT8_LOAD_SECONDS if name == "onnx-int8" else ONNX_LOAD_SECONDS)
         while time.time() < deadline and not self.stop.is_set():
             states = []
             for u in urls:
                 try:
                     with urllib.request.urlopen(u + "/healthz", timeout=5) as r:
-                        states.append(json.load(r).get("engines", {}).get("onnx", "unknown"))
-                except Exception as e:
+                        states.append(json.load(r).get("engines", {}).get(name, "unknown"))
+                except Exception:
                     states.append("unreachable")
             failed = [s for s in states if s.startswith("failed")]
             if failed:
-                return f"ONNX could not load on {len(failed)} pod(s): {failed[0][:120]}"
-            if all(s == "ready" for s in states):
+                return f"{label} could not load on {len(failed)} pod(s): {failed[0][:140]}"
+            ready = [s for s in states if s.startswith("ready")]
+            if len(ready) == len(urls):
+                with self.lock:
+                    self.engine_note = ready[0][len("ready"):].strip(" ()")
                 return None
             with self.lock:
-                self.reason = f"Loading ONNX on the LLM Guard pods ({sum(s == 'ready' for s in states)} of {len(urls)} ready)"
+                self.reason = f"Loading {label} on the LLM Guard pods ({len(ready)} of {len(urls)} ready)"
             time.sleep(3)
-        return "ONNX did not become ready in time" if not self.stop.is_set() else "stopped while loading ONNX"
+        return f"{label} did not become ready in time" if not self.stop.is_set() else f"stopped while loading {label}"
 
     def execute(self):
         p = self.p
@@ -443,8 +449,8 @@ class Run:
         except Exception as e:
             self.finish("failed", f"could not prepare the test data: {str(e)[:100]}")
             return
-        if p["engine"] == "onnx" and any(t.startswith("guard") for t in p["targets"]):
-            err = self.prepare_onnx()
+        if p["engine"] != "pytorch" and any(t.startswith("guard") for t in p["targets"]):
+            err = self.prepare_engine()
             if err:
                 self.finish("failed", err)
                 return
@@ -486,7 +492,7 @@ class Run:
                     "series": {k: [x for x in v if x["t"] > since] for k, v in self.series.items() if k in self.p["targets"]},
                     "cpu": [c for c in self.cpu if c["t"] > since], "podq": [c for c in self.podq if c["t"] > since], "steps": self.steps, "step_now": getattr(self, "step_now", None),
                     "totals": {k: {"ok": v[0], "failed": v[1]} for k, v in self.totals.items() if k in self.p["targets"]},
-                    "cpu_error": getattr(self, "cpu_error", "")}
+                    "cpu_error": getattr(self, "cpu_error", ""), "engine_note": getattr(self, "engine_note", "")}
 
 
 def run_summary(v):

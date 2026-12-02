@@ -108,8 +108,8 @@
 <div class="wrap">
   <aside>
     <div class="card first"><h2>Guardrails</h2><div class="checks" id="targets"></div>
-      <div class="lead" style="margin-top:12px" title="The engine that runs the prompt-injection model in LLM Guard: PyTorch (today) or ONNX Runtime (same model, other runtime). ONNX is loaded in the pods when a run starts; the first time it downloads about 740 MB, which can take a few minutes.">LLM Guard engine</div>
-      <div class="chips" id="engines"><button class="chip on" type="button" data-engine="pytorch" title="PyTorch, the engine LLM Guard uses today.">PyTorch</button><button class="chip" type="button" data-engine="onnx" title="ONNX Runtime, same model. Loaded on the LLM Guard pods when the run starts.">ONNX</button></div></div>
+      <div class="lead" style="margin-top:12px" title="How LLM Guard runs the prompt-injection model: PyTorch (today), ONNX Runtime (same model, other runtime) or ONNX Runtime with int8 weights. An ONNX engine is loaded in the pods when a run starts; the first time that downloads about 740 MB, and int8 also makes the quantized file, which can take a few minutes.">LLM Guard engine</div>
+      <div class="chips" id="engines"><button class="chip on" type="button" data-engine="pytorch" title="PyTorch, the engine LLM Guard uses today.">PyTorch</button><button class="chip" type="button" data-engine="onnx" title="ONNX Runtime, same model. Loaded on the LLM Guard pods when the run starts.">ONNX</button><button class="chip" type="button" data-engine="onnx-int8" title="ONNX Runtime with the weights quantized to 8-bit integers (smaller and usually faster, a little less exact). The pods make the quantized file the first time, which takes a few minutes, and keep it.">ONNX int8</button></div></div>
     <div class="card">
       <h2>Load</h2>
       <div class="lead">Preset</div>
@@ -175,6 +175,7 @@ const PRESETS = {
 };
 const SLIDERS = { workers_start: "workers", workers_end: "workers", steps: "steps", step_seconds: "step_seconds", think_ms: "think_ms", text_len: "text_len", sensitive_pct: "sensitive_pct", cpu_stop_pct: "cpu_stop_pct" };
 let engine = "pytorch";
+const ENGINE_LABEL = { pytorch: "PyTorch", onnx: "ONNX", "onnx-int8": "ONNX int8" };
 const plural = n => n === 1 ? "user" : "users";
 
 function params() {
@@ -216,7 +217,7 @@ document.querySelectorAll("[data-engine]").forEach(b => b.onclick = () => setEng
 const fmtDate = ms => new Date(ms).toLocaleString(undefined, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 function describe(r) {
   const u = r.workers_start === r.workers_end ? r.workers_start : r.workers_start + " to " + r.workers_end;
-  return `${fmtDate(r.started * 1000)} · ${u} ${plural(r.workers_end)} · ${r.targets.length} guardrail${r.targets.length === 1 ? "" : "s"}${r.engine ? " · " + (r.engine === "onnx" ? "ONNX" : "PyTorch") : ""} · ${r.state}`;
+  return `${fmtDate(r.started * 1000)} · ${u} ${plural(r.workers_end)} · ${r.targets.length} guardrail${r.targets.length === 1 ? "" : "s"}${r.engine ? " · " + (ENGINE_LABEL[r.engine] || r.engine) : ""} · ${r.state}`;
 }
 async function loadRuns() {
   try { runs = (await (await fetch(API + "runs", { cache: "no-store" })).json()).runs || []; } catch (e) { return; }
@@ -248,7 +249,7 @@ function merge(s) {
   for (const k of Object.keys(s.series || {})) { const have = D.series[k] || [], from = have.length ? have[have.length - 1].t : 0; D.series[k] = have.concat(s.series[k].filter(x => x.t > from)); }
   { const from = D.cpu.length ? D.cpu[D.cpu.length - 1].t : -1; D.cpu = D.cpu.concat((s.cpu || []).filter(x => x.t > from)); }
   { const from = D.podq.length ? D.podq[D.podq.length - 1].t : -1; D.podq = D.podq.concat((s.podq || []).filter(x => x.t > from)); }
-  for (const k of ["state", "reason", "params", "steps", "step_now", "totals", "t", "cpu_error"]) D[k] = s[k];
+  for (const k of ["state", "reason", "params", "steps", "step_now", "totals", "t", "cpu_error", "engine_note"]) D[k] = s[k];
   const t = Math.max(lastT, ...Object.values(D.series).map(a => a.length ? a[a.length - 1].t : 0), D.cpu.length ? D.cpu[D.cpu.length - 1].t : 0);
   lastT = t;
 }
@@ -405,7 +406,7 @@ function paintTotals() {
   const p95 = Math.max(0, ...Object.values(D.series).flatMap(a => a.map(p => p.p95 || 0)));
   const node = Math.max(0, ...D.cpu.flatMap(c => Object.values(c.nodes).map(n => n.pct || 0)));
   $("totals").innerHTML = `Requests <b>${ok.toLocaleString()}</b> &nbsp;&middot;&nbsp; Peak <b>${Math.round(peak).toLocaleString()}</b> req/s &nbsp;&middot;&nbsp; Max p95 <b>${Math.round(p95).toLocaleString()}</b> ms &nbsp;&middot;&nbsp; Node CPU <b>${node ? node + " %" : "-"}</b> &nbsp;&middot;&nbsp; Errors <b class="${bad ? "bad" : ""}">${bad}</b>` +
-    (D.params && D.params.engine && D.params.targets.some(t => t.startsWith("guard")) ? ` &nbsp;&middot;&nbsp; LLM Guard <b>${D.params.engine === "onnx" ? "ONNX" : "PyTorch"}</b>` : "") +
+    (D.params && D.params.engine && D.params.targets.some(t => t.startsWith("guard")) ? ` &nbsp;&middot;&nbsp; LLM Guard <b>${ENGINE_LABEL[D.params.engine] || D.params.engine}</b>` : "") +
     (D.cpu_error ? ' &nbsp;&middot;&nbsp; <b class="bad">CPU data error</b>' : "");
 }
 
@@ -506,6 +507,7 @@ function verdict(tl, running) {
   tl.filter(t => ELOF[t.id] === "guard").forEach(t => { const r = lastS.rows[t.id] || {};
     if (r.wait95 != null && r.svc50 != null && r.wait95 > 3 * Math.max(r.svc50, 1) && r.wait95 > 500)
       notes.push(`${t.label}: most of the latency is waiting in the pod (about ${r.wait95.toLocaleString()} ms waiting for a ${r.svc50.toLocaleString()} ms scan). More copies, or separate pods for the scans, help more than a faster model.`); });
+  if (D.engine_note && D.params && D.params.engine !== "pytorch") notes.push(`${ENGINE_LABEL[D.params.engine] || D.params.engine} ${D.engine_note}.`);
   const node = Math.max(0, ...D.steps.map(s => s.node_pct || 0));
   if (node) notes.push(`Highest node CPU: ${node} % (limit ${D.params.cpu_stop_pct} %).`);
   box.innerHTML = rows.join("") + notes.map(n => `<div class="detail note">${esc(n)}</div>`).join("");
