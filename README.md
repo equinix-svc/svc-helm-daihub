@@ -238,6 +238,7 @@ How it works: Let's Encrypt fetches the challenge on port 80 from whichever node
 | LiteLLM admin UI | `https://<node>/ui/` | public | the admin account (`UI_USERNAME` and `UI_PASSWORD`) |
 | LiteLLM API | `https://<node>/` | public | `Authorization: Bearer <key>` on `/v1/...` |
 | Langfuse (traces) | `https://langfuse.<FQDN>` | public | the admin account |
+| Guardrail bench (optional, [2.3.5](#235-guardrail-bench-optional)) | `https://<node>/guardrails/` | public | browser login prompt (the admin account) |
 | Qdrant dashboard (vectors) | `http://localhost:6333/dashboard` | SSH tunnel | none |
 | SeaweedFS filer (S3 buckets, RAG documents) | `http://localhost:8888` | SSH tunnel | none |
 | rag-service API docs | `http://localhost:8000/docs` | SSH tunnel | none |
@@ -348,7 +349,7 @@ sudo k3s kubectl delete -f https://raw.githubusercontent.com/equinix-svc/svc-hel
 
 | Item | Detail |
 |---|---|
-| Access | anyone with the link can watch; starting or stopping a run asks for the admin login (Traefik `basic-auth`, paths `/guardrails/api/run` and `/guardrails/api/stop`) |
+| Access | the whole page asks for the admin login (Traefik `basic-auth`, the same as the chat page) |
 | Controls | guardrails, users (first and last stage), ramp stages, seconds per stage, pause between requests, text length, share of sensitive content, node CPU limit; presets Smoke, Ramp, Soak |
 | Limits | one run at a time, 32 users per guardrail, 60 s per stage, 8 minutes, 30 s between runs |
 | Stops by itself | a node above the CPU limit twice in a row, more than half of the requests failing, or LiteLLM not answering |

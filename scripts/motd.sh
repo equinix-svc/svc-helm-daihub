@@ -53,6 +53,7 @@ _daihub_motd() {
     _pods "Langfuse" ai-gateway '^langfuse-(web|worker)-'
     _pods "RAG service" ai-gateway '^rag-service-'
     _pods "Chat page" ai-gateway '^chat-ui-'
+    _pods "Guardrail bench" ai-gateway '^guard-bench-' optional
     printf '\n'; _row "Data"
     _pods "PostgreSQL" ai-gateway '^postgres-'
     _pods "Redis" ai-gateway '^redis-'
@@ -102,6 +103,7 @@ _daihub_motd() {
   else
     printf '  %sWEB INTERFACES%s\n' "$B" "$N"
     printf '  %-15s %-35s %s\n' "Chat page"      "$base/chat/"               "login: the admin account"
+    awk '$1=="ai-gateway" && $2 ~ /^guard-bench-/ {f=1} END{exit !f}' <<<"$pods" && printf '  %-15s %-35s %s\n' "Guardrail bench" "$base/guardrails/"      "login: the admin account"
     printf '  %-15s %-35s %s\n' "LiteLLM admin"  "$base/ui/"                 "login: the admin account"
     printf '  %-15s %-35s %s\n' "LiteLLM API"    "$base/"                    "Authorization: Bearer <key>"
     if [ -n "$fqdn" ]; then

@@ -734,7 +734,7 @@ data:
           <button class="btn" id="stop" type="button" disabled>Stop</button>
           <div class="msg" id="msg"></div>
         </div>
-        <div class="card"><div class="detail note" style="margin:0">Everyone with the link can watch. Starting a run asks for the admin login. Test texts are synthetic. The run stops by itself on a busy node, failing guardrails or a silent gateway.</div></div>
+        <div class="card"><div class="detail note" style="margin:0">This page is behind the admin login. Test texts are synthetic. The run stops by itself on a busy node, failing guardrails or a silent gateway.</div></div>
       </aside>
       <main>
         <div class="floats"><button class="fbtn" id="refresh" type="button">Refresh</button></div>
@@ -1114,7 +1114,7 @@ kind: Service
 metadata: { name: guard-bench, namespace: ai-gateway }
 spec: { selector: { app: guard-bench }, ports: [{ port: 8080 }] }
 ---
-# The page and the read-only data, open to anyone with the link. The priority puts this path ahead of the host rules of the other Ingresses.
+# The whole page and its data are behind the admin login (the same Traefik basic-auth as the chat page). The priority puts this path ahead of the host rules of the other Ingresses.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -1123,25 +1123,9 @@ metadata:
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
     traefik.ingress.kubernetes.io/router.priority: "500"
-spec:
-  rules:
-    - http:
-        paths:
-          - { path: /guardrails, pathType: Prefix, backend: { service: { name: guard-bench, port: { number: 8080 } } } }
----
-# Starting or stopping a run: admin login.
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: guard-bench-run
-  namespace: ai-gateway
-  annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
-    traefik.ingress.kubernetes.io/router.priority: "600"
     traefik.ingress.kubernetes.io/router.middlewares: ai-gateway-basic-auth@kubernetescrd
 spec:
   rules:
     - http:
         paths:
-          - { path: /guardrails/api/run, pathType: Exact, backend: { service: { name: guard-bench, port: { number: 8080 } } } }
-          - { path: /guardrails/api/stop, pathType: Exact, backend: { service: { name: guard-bench, port: { number: 8080 } } } }
+          - { path: /guardrails, pathType: Prefix, backend: { service: { name: guard-bench, port: { number: 8080 } } } }
