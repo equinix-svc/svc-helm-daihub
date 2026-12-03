@@ -1,7 +1,7 @@
 #cloud-config
 # ADVANCED Day 0 for the Equinix Network Edge profile "k3s-node": a k3s cluster node (K3S_ROLE single | server | agent) and, on the
 # first server, the AI gateway stack of github.com/equinix-svc/svc-helm-daihub. Static network (Equinix gives no DHCP).
-# Parameters, defaults and steps: README of that repo (section 3). Credentials: /etc/ai-gateway/credentials.env (root).
+# Parameters, defaults and steps: the internal design document. Credentials: /etc/ai-gateway/credentials.env (root).
 
 hostname: [(${hostname})]
 manage_etc_hosts: true
