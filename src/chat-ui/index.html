@@ -304,11 +304,11 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
         <details id="scn-talk" style="display:none"><summary>Talking points</summary><ul id="scn-talk-list"></ul></details>
       </div>
       <div class="input-row">
-        <textarea id="msg" rows="1" placeholder="Type your message… (Ctrl+Enter to send)"
+        <textarea id="msg" rows="1" placeholder="Type your message… (Enter to send, Shift+Enter for a new line)"
           oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,130)+'px'"></textarea>
-        <button class="send" id="send-btn" title="Send (Ctrl+Enter)">Send</button>
+        <button class="send" id="send-btn" title="Send (Enter)">Send</button>
       </div>
-      <div class="hint">Demo only &mdash; do not paste real personal data &nbsp;·&nbsp; Ctrl+Enter to send</div>
+      <div class="hint">Demo only &mdash; do not paste real personal data &nbsp;·&nbsp; Enter to send, Shift+Enter for a new line</div>
     </div>
   </section>
 
@@ -598,7 +598,11 @@ async function send() {
 }
 
 sendEl.addEventListener('click', () => send());
-msgEl.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(); });
+msgEl.addEventListener('keydown', e => {                   // Enter sends (Ctrl/Cmd+Enter too), Shift+Enter adds a line
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;   // isComposing: Enter that confirms an input method
+  e.preventDefault();
+  if (!sendEl.disabled) send();                                // while a request runs the typed text is kept
+});
 
 // ── Stress test ──────────────────────────────────────────────────────────────
 const STRESS_PROMPTS = [
