@@ -17,10 +17,11 @@ html,body{height:100%}
 body{font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Tahoma,Verdana,Roboto,sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column;overflow:hidden;font-size:14px}
 
 /* header */
-.top{background:#fff;border-bottom:1px solid var(--border);height:56px;flex-shrink:0;display:flex;align-items:center;gap:1.5rem;padding:0 1.5rem}
+.top{background:#fff;border-bottom:1px solid var(--border);min-height:56px;flex-shrink:0;display:flex;flex-wrap:wrap;align-items:center;gap:.45rem 1.5rem;padding:.5rem 1.5rem}
 .logo{height:34px;width:auto;display:block;margin-right:.5rem}
 .nav{font-weight:600;color:#5b6478;text-decoration:none;font-size:.87rem;white-space:nowrap}
 .nav:hover,.nav.active{color:var(--red)}
+button.nav{font-family:inherit;background:none;border:0;padding:0;cursor:pointer}      /* views of this page; the links open a dashboard */
 .grow{flex:1}
 .who{font-size:.8rem;color:#5b6478;display:flex;align-items:center;gap:.45rem;white-space:nowrap}
 .sdot{width:9px;height:9px;border-radius:50%;background:#9aa0ac;display:inline-block}
@@ -61,11 +62,6 @@ body{font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Tahoma,Verdana,Robo
 .hit{border:1px solid var(--border);border-left:3px solid var(--plum);border-radius:6px;padding:.5rem .6rem;margin-top:.55rem;font-size:.73rem;line-height:1.45}
 .hit b{display:flex;justify-content:space-between;gap:.5rem;overflow-wrap:anywhere}
 .hit p{margin-top:.3rem;color:#4a4f63;white-space:pre-wrap;overflow-wrap:anywhere;max-height:9.5em;overflow:auto}
-
-/* tabs */
-.tabs{background:#fff;border-bottom:1px solid var(--border);box-shadow:0 1px 2px rgba(0,0,0,.05);display:flex;gap:1.2rem;padding:0 1.5rem;flex-shrink:0}
-.tab{font-family:inherit;font-size:.78rem;background:none;border:0;border-bottom:2px solid transparent;color:#5b6478;padding:.65rem 1.4rem;cursor:pointer}
-.tab.active{color:var(--plum);border-bottom-color:var(--plum)}
 
 /* layout */
 .body{flex:1;display:flex;gap:1rem;padding:1rem 1.25rem;min-height:0;width:100%;max-width:1640px;margin:0 auto}
@@ -232,12 +228,7 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
 .chk-note{margin-top:.35rem;font-size:.64rem;color:var(--text3)}
 
 /* web interfaces tab */
-.page{flex:1;overflow-y:auto;padding:1rem 1.25rem}
 @media (max-width:1100px){ .studio{height:75vh;flex:none} }
-.page .card{max-width:1100px;margin:0 auto;padding-bottom:.9rem}
-.page .tbl{padding:.75rem .85rem 0;font-size:.8rem}
-.page a{color:var(--blue);font-weight:600;text-decoration:none}.page a:hover{text-decoration:underline}
-
 @media (max-width:1100px){
   body{height:auto;overflow:auto}
   .body{flex-direction:column}
@@ -251,7 +242,9 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
 <body>
 <header class="top">
   <img class="logo" src="equinix-logo.svg" alt="Equinix">
-  <a class="nav active" href="/chat/" aria-current="page">Distributed AI Hub Chat</a>
+  <button class="nav tab active" type="button" data-tab="chat" aria-current="page">Distributed AI Hub Chat</button>
+  <button class="nav tab" type="button" data-tab="rag">RAG</button>
+  <button class="nav tab" type="button" data-tab="studio">Design Studio</button>
   <a class="nav" href="/ui/" target="_blank" rel="noopener">LiteLLM Dashboard</a>
   <a class="nav" id="nav-langfuse" href="http://localhost:3000" target="_blank" rel="noopener">Langfuse Dashboard</a>
   <a class="nav" id="nav-qdrant" href="/dashboard" target="_blank" rel="noopener" title="Administrators only">Qdrant Dashboard</a>
@@ -268,12 +261,6 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
   <input id="key" type="password" placeholder="LiteLLM key (sk-...)" autocomplete="off" hidden>
   <div id="targets" aria-label="Region hub"></div>
 </div>
-<nav class="tabs">
-  <button class="tab active" type="button" data-tab="chat">Chat</button>
-  <button class="tab" type="button" data-tab="rag">RAG</button>
-  <button class="tab" type="button" data-tab="studio">Design Studio</button>
-  <button class="tab" type="button" data-tab="links">Web Interfaces</button>
-</nav>
 
 <div class="body" id="tab-chat">
   <div class="leftcol">
@@ -396,14 +383,6 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
 
 <div class="studio" id="tab-studio" hidden>
   <iframe id="studio" title="Design Studio: the targeted hub" data-src="studio/"></iframe>
-</div>
-
-<div class="page" id="tab-links" hidden>
-  <div class="card">
-    <div class="card-h"><h2>Web Interfaces</h2></div>
-    <div class="info">The administration pages of this Hub. Interfaces marked "SSH tunnel" are only reachable inside the cluster.</div>
-    <div class="tbl"><table><thead><tr><th>Interface</th><th>Access</th></tr></thead><tbody id="links"></tbody></table></div>
-  </div>
 </div>
 
 <script>
@@ -1482,16 +1461,6 @@ dropEl.addEventListener('drop', e => upload([...e.dataTransfer.files]));
 document.getElementById('kb-go').onclick = testSearch;
 
 // ── Page controls ────────────────────────────────────────────────────────────
-const LINKS = [   // [label, url, note]: the first two are on the node itself, the others are cluster-internal (SSH tunnel)
-  ['LiteLLM Dashboard', '/ui/', 'login: the admin account'],
-  ['LiteLLM API', '/v1/models', 'base URL /v1, Bearer <key>'],
-  ['Langfuse Dashboard', 'http://localhost:3000', 'SSH tunnel'],
-  ['Qdrant Dashboard', '/dashboard', 'login: same as here, administrators only'],
-  ['SeaweedFS', 'http://localhost:8888', 'SSH tunnel'],
-];
-function drawLinks() {
-  document.getElementById('links').innerHTML = LINKS.map(([n, u, note]) => `<tr><td><a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}</a></td><td>${esc(note)}</td></tr>`).join('');
-}
 function welcome() {
   msgsEl.innerHTML = '<div class="welcome"><h3>Test the gateway end to end</h3><p>Requests go through LiteLLM, then LLM Guard (injections, secrets) and Presidio (PII), then Groq or Gemini. Pick a scenario on the left or type below.</p></div>';
 }
@@ -1530,17 +1499,16 @@ keyEl.addEventListener('change', () => { try { sessionStorage.setItem('dai_key',
 modelEl.addEventListener('change', syncCrumb);
 document.querySelectorAll('.card-h').forEach(h => h.addEventListener('click', () => h.parentElement.classList.toggle('closed')));
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
-  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === t));
-  ['chat', 'rag', 'studio', 'links'].forEach(n => { document.getElementById('tab-' + n).hidden = n !== t.dataset.tab; });
+  document.querySelectorAll('.tab').forEach(x => { x.classList.toggle('active', x === t); if (x === t) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
+  ['chat', 'rag', 'studio'].forEach(n => { document.getElementById('tab-' + n).hidden = n !== t.dataset.tab; });
   if (t.dataset.tab === 'studio') showStudio();
   if (t.dataset.tab === 'rag') loadKbs();
 }));
 try { keyEl.value = sessionStorage.getItem('dai_key') || ''; } catch {}
 fetch('config.json').then(r => r.ok ? r.json() : {}).catch(() => ({})).then(c => {
-  if (c.fqdn) { const u = 'https://langfuse.' + c.fqdn; LINKS[2] = ['Langfuse Dashboard', u, 'login: same as here']; document.getElementById('nav-langfuse').href = u; }
-  drawLinks();
+  if (c.fqdn) document.getElementById('nav-langfuse').href = 'https://langfuse.' + c.fqdn;   // otherwise an SSH tunnel
 });
-welcome(); drawLinks(); drawTargets(); setMode(); connect();
+welcome(); drawTargets(); setMode(); connect();
 renderVerticals();
 loadPack().then(() => renderVerticals());
 loadKbs();
