@@ -434,6 +434,12 @@ data:
     @@FILE src/litellm/rag_augment.py@@
   identity_tags.py: |
     @@FILE src/litellm/identity_tags.py@@
+  access_control.py: |
+    @@FILE src/litellm/access_control.py@@
+  policy_judge.py: |
+    @@FILE src/litellm/policy_judge.py@@
+  access-policy.json: |
+    @@FILE src/chat-ui/scenarios/attachments/access-policy.json@@
 ---
 # LiteLLM is the only service exposed outside the cluster (Traefik, any host name).
 apiVersion: networking.k8s.io/v1

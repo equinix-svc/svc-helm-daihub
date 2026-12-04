@@ -18,11 +18,17 @@ model_list:
       api_key: os.environ/GEMINI_API_KEY
 
 guardrails:
-  # Order matters: identity tags first (they feed Prisma AIRS), RAG sees the original prompt, LLM Guard blocks injections and
-  # redacts secrets, then Presidio masks PII.
+  # Order matters: identity tags first (they feed Prisma AIRS), access control sees the unmasked request, RAG sees the original
+  # prompt, LLM Guard blocks injections and redacts secrets, Presidio masks PII, then the policy judge reads the masked text.
   - guardrail_name: identity-tags
     litellm_params:
       guardrail: identity_tags.IdentityTagsGuardrail
+      mode: pre_call
+      default_on: true
+  # No-op unless the request carries metadata.caller (the chat page's subscriber-access scenario).
+  - guardrail_name: access-control
+    litellm_params:
+      guardrail: access_control.AccessControlGuardrail
       mode: pre_call
       default_on: true
   - guardrail_name: rag-augment
@@ -47,6 +53,12 @@ guardrails:
         US_SSN: MASK
         PERSON: MASK
         IBAN_CODE: MASK
+  # No-op unless the request carries metadata.policy.rules. Keep it after presidio-pre-call: the judge is a hosted model.
+  - guardrail_name: policy-judge
+    litellm_params:
+      guardrail: policy_judge.PolicyJudgeGuardrail
+      mode: [pre_call, post_call]
+      default_on: true
   - guardrail_name: presidio-post-call
     litellm_params:
       guardrail: presidio

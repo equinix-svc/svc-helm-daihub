@@ -10,6 +10,33 @@ server {
   absolute_redirect off;                    # keep https when the request came in over Traefik's 443
   location = /chat { return 302 /chat/; }
   location = /chat/config.json { default_type application/json; add_header Cache-Control "no-store"; return 200 '{"fqdn":"${FQDN}"}'; }
+  # who passed the browser login (Traefik sets the header, replacing anything the client sent)
+  location = /chat/api/whoami { default_type application/json; add_header Cache-Control "no-store"; return 200 '{"user":"$http_x_webauth_user"}'; }
+  # previews for the side panel: PII entities, secrets, and the knowledge base passages behind a RAG answer
+  location = /chat/api/analyze {
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+    set $svc http://presidio-analyzer.ai-gateway.svc.cluster.local:3000;
+    rewrite ^ /analyze break;
+    proxy_pass $svc;
+    proxy_set_header Authorization "";
+    proxy_read_timeout 60s;
+  }
+  location = /chat/api/scan-secrets {
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+    set $svc http://llm-guard.ai-gateway.svc.cluster.local:8000;
+    rewrite ^ /scan/secrets break;
+    proxy_pass $svc;
+    proxy_set_header Authorization "";
+    proxy_read_timeout 60s;
+  }
+  location = /chat/api/retrieve {
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+    set $svc http://rag-service.ai-gateway.svc.cluster.local:8000;
+    rewrite ^ /retrieve break;
+    proxy_pass $svc;
+    proxy_set_header Authorization "";
+    proxy_read_timeout 60s;
+  }
   location /chat/api/ {
     # resolved at request time (and not at startup), so nginx starts even before LiteLLM exists; a full name because
     # nginx's resolver does not use the search domains

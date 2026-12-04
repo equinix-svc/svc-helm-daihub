@@ -1,0 +1,50 @@
+{
+  "rows": 250,
+  "topTalkersBySrcBytes": [
+    {
+      "src_ip": "10.20.5.77",
+      "bytes": 40000000000
+    },
+    {
+      "src_ip": "10.20.1.10",
+      "bytes": 12354765109
+    },
+    {
+      "src_ip": "10.20.3.21",
+      "bytes": 3612920708
+    }
+  ],
+  "topPortsByBytes": [
+    {
+      "dst_port": 443,
+      "bytes": 43824838139
+    },
+    {
+      "dst_port": 22,
+      "bytes": 12358508334
+    },
+    {
+      "dst_port": 3306,
+      "bytes": 17362830
+    }
+  ],
+  "anomaly": {
+    "start_time": "2026-10-13T03:12:07Z",
+    "src_ip": "10.20.5.77",
+    "dst_ip": "203.0.113.199",
+    "dst_port": 443,
+    "bytes": 40000000000,
+    "why": "Single ~40 GB outbound flow to an external IP at 03:12 UTC, off-hours, far larger than any other flow from this host."
+  },
+  "decoys": [
+    {
+      "src_ip": "10.20.1.10",
+      "dst_ip": "10.20.9.5",
+      "why": "Nightly internal backup (internal to internal over SSH), large but expected."
+    },
+    {
+      "src_ip": "10.20.3.21",
+      "why": "Many ~300 MB downloads to external servers on 443, consistent with software updates."
+    }
+  ]
+}

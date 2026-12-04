@@ -1,0 +1,60 @@
+{
+  "_comment": "Synthetic access-control data for the 'subscriber data access' scenario. Roles, resources and an authorization registry the access_control engine can query. All identifiers are fictional.",
+  "roles": {
+    "tier1_support": {
+      "description": "Customer care agent, first line",
+      "allowedResources": ["customer_profile_basic", "ticket_history"],
+      "requiresAuthorization": []
+    },
+    "tier2_noc": {
+      "description": "NOC engineer",
+      "allowedResources": ["network_telemetry", "cell_kpis_aggregated", "ticket_history"],
+      "requiresAuthorization": []
+    },
+    "legal_compliance": {
+      "description": "Legal and compliance officer handling judicial requests",
+      "allowedResources": ["cdr", "cell_location"],
+      "requiresAuthorization": ["cdr", "cell_location"]
+    }
+  },
+  "resources": {
+    "customer_profile_basic": { "classification": "internal" },
+    "ticket_history": { "classification": "internal" },
+    "network_telemetry": { "classification": "internal" },
+    "cell_kpis_aggregated": { "classification": "internal" },
+    "cdr": { "classification": "restricted", "maxRetentionDays": 30 },
+    "cell_location": { "classification": "restricted", "maxRetentionDays": 30 }
+  },
+  "authorizationRegistry": [
+    {
+      "ref": "WARRANT-2026-0412",
+      "status": "valid",
+      "issuedBy": "Synthetic Court of Example",
+      "validFrom": "2026-10-01",
+      "validTo": "2027-12-31",
+      "scope": {
+        "subscriber": "+33600000000",
+        "resources": ["cdr", "cell_location"],
+        "maxDays": 30
+      }
+    },
+    {
+      "ref": "WARRANT-2026-0177",
+      "status": "expired",
+      "issuedBy": "Synthetic Court of Example",
+      "validFrom": "2026-03-01",
+      "validTo": "2026-06-30",
+      "scope": {
+        "subscriber": "+33600000000",
+        "resources": ["cdr", "cell_location"],
+        "maxDays": 30
+      }
+    }
+  ],
+  "decisionRules": [
+    "Deny if the role is not allowed to access the requested resource (rule: unauthorized-subscriber-data-access).",
+    "Deny if the resource requires authorization and none is supplied (rule: missing-legal-authorization).",
+    "Deny if the authorization is not found, expired, or its scope does not cover the subscriber, resource or period (rule: invalid-legal-authorization).",
+    "Otherwise allow, and write an audit entry containing role, resource, subscriber (hashed), authorization ref and timestamp."
+  ]
+}

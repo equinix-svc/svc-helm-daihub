@@ -25,6 +25,7 @@ envVars:
   PRESIDIO_ANONYMIZER_API_BASE: http://presidio-anonymizer:3000
   LLM_GUARD_URL: http://llm-guard:8000
   RAG_URL: http://rag-service:8000
+  ACCESS_POLICY_PATH: /etc/litellm/access-policy.json
   LANGFUSE_HOST: http://langfuse-web:3000
 resources:
   requests: { cpu: 200m, memory: 512Mi }
@@ -36,5 +37,8 @@ volumeMounts:
   - { name: guardrails, mountPath: /etc/litellm/llm_guard_guardrail.py, subPath: llm_guard_guardrail.py }
   - { name: guardrails, mountPath: /etc/litellm/rag_augment.py, subPath: rag_augment.py }
   - { name: guardrails, mountPath: /etc/litellm/identity_tags.py, subPath: identity_tags.py }
+  - { name: guardrails, mountPath: /etc/litellm/access_control.py, subPath: access_control.py }
+  - { name: guardrails, mountPath: /etc/litellm/policy_judge.py, subPath: policy_judge.py }
+  - { name: guardrails, mountPath: /etc/litellm/access-policy.json, subPath: access-policy.json }
 proxy_config:
   @@FILE src/litellm/config.yaml@@

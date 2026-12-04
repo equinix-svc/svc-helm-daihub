@@ -1,8 +1,8 @@
-# Light chat page to test the AI gateway end to end, at https://<node>/chat/
+# Demo chat page to test the AI gateway end to end, at https://<node>/chat/ (the earlier light page: /chat/classic.html)
 # Apply on the node:
 #   sudo k3s kubectl apply -f https://raw.githubusercontent.com/equinix-svc/svc-helm-daihub/main/chat-ui.yaml
 # Remove: sudo k3s kubectl delete -f <same url>
-# The image (nginx + one static HTML page) is built from src/chat-ui/ by the "images" GitHub workflow.
+# The image (nginx + static pages and the demo scenarios) is built from src/chat-ui/ by the "images" GitHub workflow.
 # Day 0 installs it with the stack and sets the registry credentials (REGISTRY_USER, REGISTRY_TOKEN). The page calls LiteLLM on the same
 # host (/v1/chat/completions) with the key you paste in it.
 apiVersion: apps/v1
@@ -34,7 +34,7 @@ apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata: { name: basic-auth, namespace: ai-gateway }
 spec:
-  basicAuth: { secret: basic-auth, removeHeader: true, realm: DAI Hub }
+  basicAuth: { secret: basic-auth, removeHeader: true, headerField: X-WebAuth-User, realm: DAI Hub }
 ---
 apiVersion: v1
 kind: Service
@@ -84,3 +84,59 @@ spec:
                 -d "{\"key\":\"$DEMO_KEY\",\"key_alias\":\"chat-demo\",\"models\":[\"llm-pool\"],\"max_budget\":5,\"rpm_limit\":30,\"metadata\":{\"purpose\":\"chat page demo key\"}}")
               echo "key/generate -> $code"
               [ "$code" = 200 ] || { cat /tmp/r; exit 1; }
+---
+# Puts the text documents of the demo scenarios into the knowledge base (bucket rag-docs, prefix demo-pack/), so the RAG
+# scenarios have something to retrieve. They are visible to every RAG request. Safe to re-run.
+apiVersion: batch/v1
+kind: Job
+metadata: { name: chat-rag-pack-init, namespace: ai-gateway }
+spec:
+  backoffLimit: 20
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: ingest
+          image: python:3.12-slim
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: langfuse-s3-auth, key: accessKey } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: langfuse-s3-auth, key: secretKey } }
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              pip install --quiet --no-cache-dir boto3
+              cat > /tmp/ingest.py <<'PY'
+              import json, os, time, urllib.request, boto3
+              from botocore.config import Config
+              from botocore.exceptions import ClientError
+
+              def get(url, data=None):
+                  req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"} if data else {})
+                  return urllib.request.urlopen(req, timeout=300).read()
+
+              def wait(url):
+                  while True:
+                      try:
+                          return get(url)
+                      except Exception as exc:
+                          print("waiting for", url, exc, flush=True)
+                          time.sleep(10)
+
+              base = "http://chat-ui/chat/scenarios/attachments/"
+              wait("http://rag-service:8000/healthz")
+              s3 = boto3.client("s3", endpoint_url="http://langfuse-s3-all-in-one:8333", region_name="us-east-1",
+                                aws_access_key_id=os.environ["S3_ACCESS_KEY"], aws_secret_access_key=os.environ["S3_SECRET_KEY"],
+                                config=Config(s3={"addressing_style": "path"}))
+              try:
+                  s3.head_bucket(Bucket="rag-docs")
+              except ClientError:
+                  s3.create_bucket(Bucket="rag-docs")
+              for name in ("change-policy.md", "sla-clause.md", "home-insurance-policy.md"):
+                  s3.put_object(Bucket="rag-docs", Key="demo-pack/" + name, Body=wait(base + name))
+              print(get("http://rag-service:8000/ingest", json.dumps({"bucket": "rag-docs", "prefix": "demo-pack/"}).encode()).decode())
+              PY
+              python /tmp/ingest.py
