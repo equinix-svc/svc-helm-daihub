@@ -39,13 +39,7 @@ body{font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Tahoma,Verdana,Robo
 .bar input::placeholder{color:rgba(255,255,255,.65)}
 
 /* test target */
-#targets{display:flex}
-.tgt{display:flex;align-items:center;gap:.5rem}
-.tgt>span{font-size:.86rem;font-weight:700;white-space:nowrap}
-.tseg{display:flex;flex-wrap:wrap;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.2);border-radius:20px;padding:2px}
-.tseg button{font-family:inherit;font-size:.68rem;font-weight:400;border:0;background:transparent;color:#fff;border-radius:18px;padding:.18rem .55rem;cursor:pointer;white-space:nowrap}
-.tseg button.active{background:#fff;color:var(--ink)}
-.tseg button:disabled{color:rgba(255,255,255,.45);cursor:not-allowed}
+#targets{display:flex;align-items:center;gap:.45rem}
 .studio{flex:1;display:flex;min-height:0;padding:1rem 1.25rem}
 .studio iframe{flex:1;border:0;border-radius:var(--radius);box-shadow:var(--shadow);background:#f1f5f8}
 
@@ -1367,15 +1361,17 @@ const TARGETS = [
   { key: 'obs',     label: 'Observability', options: [['langfuse', 'Langfuse', true], ['grafana', 'Grafana + InfluxDB']] },
 ];
 const target = Object.fromEntries(TARGETS.map(t => [t.key, t.options.find(o => o[2])[0]]));
-function drawTargets() {              // regional hub: buttons at the right of the toolbar; gateway, guardrails, observability: lists left of Model
-  const [region, ...lists] = TARGETS, box = document.getElementById('targets');
-  box.innerHTML = `<div class="tgt"><span>${region.label}</span><div class="tseg">` + region.options.map(([id, name, ready]) =>
-    `<button type="button" data-id="${id}"${ready ? '' : ' disabled title="Not available yet"'} class="${target.region === id ? 'active' : ''}">${name}</button>`).join('') + '</div></div>';
-  box.querySelectorAll('button:not(:disabled)').forEach(b => { b.onclick = () => { target.region = b.dataset.id; drawTargets(); if (!document.getElementById('tab-studio').hidden) showStudio(); }; });
-  document.getElementById('pickers').innerHTML = lists.map(t => `<label for="pick-${t.key}">${t.label}</label><select id="pick-${t.key}" data-key="${t.key}">` +
+function drawTargets() {              // all are lists in the toolbar: gateway, guardrails, observability left of Model; regional hub at the right
+  const list = t => `<label for="pick-${t.key}">${t.label}</label><select id="pick-${t.key}" data-key="${t.key}">` +
     t.options.filter(o => o[2]).map(([id, name]) => `<option value="${id}"${target[t.key] === id ? ' selected' : ''}>${name}</option>`).join('') +
-    '<optgroup label="Not available yet">' + t.options.filter(o => !o[2]).map(([id, name]) => `<option value="${id}" disabled>${name}</option>`).join('') + '</optgroup></select>').join('');
-  document.querySelectorAll('#pickers select').forEach(e => { e.onchange = () => { target[e.dataset.key] = e.value; }; });
+    '<optgroup label="Not available yet">' + t.options.filter(o => !o[2]).map(([id, name]) => `<option value="${id}" disabled>${name}</option>`).join('') + '</optgroup></select>';
+  const [region, ...lists] = TARGETS;
+  document.getElementById('pickers').innerHTML = lists.map(list).join('');
+  document.getElementById('targets').innerHTML = list(region);
+  document.querySelectorAll('#pickers select, #targets select').forEach(e => { e.onchange = () => {
+    target[e.dataset.key] = e.value;
+    if (!document.getElementById('tab-studio').hidden) showStudio();
+  }; });
 }
 function showStudio() {
   const f = document.getElementById('studio'), src = f.dataset.src + '?hub=' + target.region;
