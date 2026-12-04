@@ -177,10 +177,13 @@ def check_injection(parts: list[str]) -> None:
     try:
         with httpx.Client(timeout=30) as client:
             for i, text in enumerate(parts):
-                r = client.post(f"{GUARD_URL}/scan/prompt", json={"text": text})
+                r = client.post(f"{GUARD_URL}/scan/prompt", json={"text": text, "mode": "document"})
                 r.raise_for_status()
-                if r.json().get("block"):
-                    raise HTTPException(422, f"refused: LLM Guard flags passage {i + 1} as prompt injection")
+                verdict = r.json()
+                if verdict.get("block"):
+                    where = verdict.get("excerpt")
+                    raise HTTPException(422, f"refused: LLM Guard flags passage {i + 1} as prompt injection"
+                                             + (f': "{where}"' if where else ""))
     except httpx.HTTPError:
         raise HTTPException(503, "LLM Guard cannot be reached, so the file was not checked and not stored") from None
 

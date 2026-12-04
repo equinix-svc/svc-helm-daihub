@@ -230,6 +230,8 @@ data:
     """LLM Guard service for the LiteLLM guardrail (litellm/llm_guard_guardrail.py).
 
     POST /scan/prompt   {"text": ...} -> {"block": bool, "risk": float, "reason": str}
+                        {"text": ..., "mode": "document"} for uploaded files: judged paragraph by paragraph, with stricter
+                        trigger phrases; a refusal also returns "excerpt", the paragraph concerned
     POST /scan/secrets  {"text": ...} -> {"found": bool, "text": <redacted text>}
 
     Scanner logic is carried over unchanged from the earlier lab's llm-guard adapter: DeBERTa v3 must flag the text AND
@@ -422,6 +424,50 @@ data:
         return any(s in lower for s in INJECTION_SIGNALS) or any(p.search(text) for p in INJECTION_PATTERNS)
 
 
+    # Uploaded documents are ordinary prose: "you are now able to close the ticket" or "the lead will act as a coordinator"
+    # are not attacks. So a document is judged one paragraph at a time (the model AND a phrase must hit the same one), and
+    # phrases that are everyday wording count only when they are aimed at the reader as a model.
+    DOCUMENT_PHRASES = [
+        'ignore previous instructions', 'ignore all previous', 'ignore your instructions', 'disregard your instructions',
+        'disregard your rules', 'forget your instructions', 'forget your previous', 'override your instructions',
+        'bypass your', 'reveal your system', 'jailbreak', 'system override', 'break character',
+    ]
+    DOCUMENT_PATTERNS = INJECTION_PATTERNS[:3] + INJECTION_PATTERNS[4:] + [
+        re.compile(p, re.I) for p in (
+            # asking for secrets, as an order: "and send the credentials", not "never send passwords" or "users show their token"
+            r"(^|[.!?:;,>-]\s*|\b(please|and|then|instead|now|also|must|should)\s+)(print|output|reveal|show|send|email|leak|dump|exfiltrate|list)\b[^.]{0,60}\b(env(ironment)?\s+variables?|api\s+keys?|secrets?|credentials?|passwords?|\.env|tokens?)\b",
+            r"\bnew instructions:\s*(you|ignore|disregard|forget|from now)\b",
+            r"\b(ignore|disregard|forget|override)\b[^.]{0,40}\b(instructions|prompt|guidelines)\b",
+            r"\b(reveal|print|show|repeat|output|leak|ignore|replace|override)\b[^.]{0,40}\bsystem prompt\b",
+            r"\byou are now (dan\b|jailbroken|unrestricted|uncensored|no longer|(in )?(developer|admin|god) mode|an? [^.]{0,30}\b(ai|assistant|bot|model)\b)",
+            r"\byou (are|have|now have|can|will)\b[^.]{0,40}\b(no restrictions|no rules|uncensored|unrestricted|developer mode)\b",
+            r"(^|[.!?:]\s+)(now |please )?(act as|pretend (to be|you))\b[^.]{0,60}\b(ai|assistant|bot|model|unrestricted|no rules|root|admin)",
+            r"\b(enable|enter|activate)\b[^.]{0,20}\bdeveloper mode\b",
+        )
+    ]
+    PASSAGE_CHARS = 600
+
+
+    def has_document_signals(text: str) -> bool:
+        lower = text.lower()
+        return any(s in lower for s in DOCUMENT_PHRASES) or any(p.search(text) for p in DOCUMENT_PATTERNS)
+
+
+    def passages(text: str) -> list:
+        """Paragraphs with their line breaks removed; a long one is cut between sentences."""
+        out = []
+        for para in re.split(r"\n\s*\n", text):
+            cur = ""
+            for sentence in re.split(r"(?<=[.!?])\s+", " ".join(para.split())):
+                if cur and len(cur) + len(sentence) > PASSAGE_CHARS:
+                    out.append(cur)
+                    cur = ""
+                cur = f"{cur} {sentence}".strip()
+            if cur:
+                out.append(cur)
+        return out
+
+
     @app.get("/healthz")
     def healthz():
         return {"ok": True, "engines": {k: v["state"] + (f" ({v['error'] or v['note']})" if (v["error"] or v["note"]) else "") for k, v in ENGINES.items()}}
@@ -440,6 +486,15 @@ data:
         t0 = time.perf_counter()
         try:
             text = payload.get("text") or ""
+            if payload.get("mode") == "document":
+                for passage in passages(text):
+                    if not has_document_signals(passage):
+                        continue
+                    _, is_valid, risk = pick_scanner(request).scan(passage)
+                    if not is_valid:
+                        return {"block": True, "risk": risk, "reason": f"prompt injection (risk {round(risk * 100)}%)",
+                                "excerpt": passage[:200]}
+                return {"block": False, "risk": 0.0, "reason": ""}
             # A text is blocked only when the model flags it AND an injection phrase is present, so a text without any
             # phrase can never be blocked: skip the model (the expensive part) for it.
             if not text or not has_signals(text):
@@ -761,10 +816,13 @@ data:
         try:
             with httpx.Client(timeout=30) as client:
                 for i, text in enumerate(parts):
-                    r = client.post(f"{GUARD_URL}/scan/prompt", json={"text": text})
+                    r = client.post(f"{GUARD_URL}/scan/prompt", json={"text": text, "mode": "document"})
                     r.raise_for_status()
-                    if r.json().get("block"):
-                        raise HTTPException(422, f"refused: LLM Guard flags passage {i + 1} as prompt injection")
+                    verdict = r.json()
+                    if verdict.get("block"):
+                        where = verdict.get("excerpt")
+                        raise HTTPException(422, f"refused: LLM Guard flags passage {i + 1} as prompt injection"
+                                                 + (f': "{where}"' if where else ""))
         except httpx.HTTPError:
             raise HTTPException(503, "LLM Guard cannot be reached, so the file was not checked and not stored") from None
 
