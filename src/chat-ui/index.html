@@ -246,7 +246,7 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
   <button class="nav tab" type="button" data-tab="rag">RAG</button>
   <button class="nav tab" type="button" data-tab="studio">Design Studio</button>
   <a class="nav" href="/ui/" target="_blank" rel="noopener">LiteLLM Dashboard</a>
-  <a class="nav" id="nav-langfuse" href="http://localhost:3000" target="_blank" rel="noopener">Langfuse Dashboard</a>
+  <a class="nav" id="nav-langfuse" href="http://localhost:3000/project/ai-gateway" target="_blank" rel="noopener">Langfuse Dashboard</a>
   <a class="nav" id="nav-qdrant" href="/dashboard" target="_blank" rel="noopener" title="Administrators only">Qdrant Dashboard</a>
   <span class="grow"></span>
   <span class="who"><span class="sdot" id="dot"></span><span id="status">Checking...</span></span>
@@ -1506,7 +1506,7 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () =>
 }));
 try { keyEl.value = sessionStorage.getItem('dai_key') || ''; } catch {}
 fetch('config.json').then(r => r.ok ? r.json() : {}).catch(() => ({})).then(c => {
-  if (c.fqdn) document.getElementById('nav-langfuse').href = 'https://langfuse.' + c.fqdn;   // otherwise an SSH tunnel
+  if (c.fqdn) document.getElementById('nav-langfuse').href = 'https://langfuse.' + c.fqdn + '/project/ai-gateway';   // the project Day 0 creates; without a name: SSH tunnel
 });
 welcome(); drawTargets(); setMode(); connect();
 renderVerticals();
