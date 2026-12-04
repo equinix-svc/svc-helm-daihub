@@ -89,8 +89,8 @@ spec:
               echo "key/update -> $code"
               [ "$code" = 200 ] || exit 1
 ---
-# Puts the text documents of the demo scenarios into the knowledge base (bucket rag-docs, prefix demo-pack/), so the RAG
-# scenarios have something to retrieve. They are visible to every RAG request. Safe to re-run.
+# Puts the text documents of the demo scenarios into the knowledge bases (bucket rag-docs, prefix demo-pack/): all of them
+# into "Hub shared", which the RAG scenarios use, and each into its industry base. Safe to re-run.
 apiVersion: batch/v1
 kind: Job
 metadata: { name: chat-rag-pack-init, namespace: ai-gateway }
@@ -141,6 +141,29 @@ spec:
                   s3.create_bucket(Bucket="rag-docs")
               for name in ("change-policy.md", "sla-clause.md", "home-insurance-policy.md"):
                   s3.put_object(Bucket="rag-docs", Key="demo-pack/" + name, Body=wait(base + name))
-              print(get("http://rag-service:8000/ingest", json.dumps({"bucket": "rag-docs", "prefix": "demo-pack/"}).encode()).decode())
+              for kb, prefix in (("shared", "demo-pack/"), ("network-media", "demo-pack/change-policy"),
+                                 ("network-media", "demo-pack/sla-clause"), ("fsi", "demo-pack/home-insurance")):
+                  body = json.dumps({"bucket": "rag-docs", "prefix": prefix, "kb": kb}).encode()
+                  print(kb, get("http://rag-service:8000/ingest", body).decode(), flush=True)
               PY
               python /tmp/ingest.py
+---
+# The bare address of the site opens the chat page. Only the exact root "/" is redirected (every other path still reaches
+# LiteLLM), and not on the Langfuse names. LiteLLM's API reference, served at "/", is no longer reachable there.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: { name: root-to-chat, namespace: ai-gateway }
+spec:
+  redirectRegex: { regex: "^(https?://[^/]+)/.*$", replacement: "${1}/chat/", permanent: false }
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: { name: root-to-chat, namespace: ai-gateway }
+spec:
+  entryPoints: [web, websecure]
+  routes:
+    - kind: Rule
+      match: Path(`/`) && !HostRegexp(`^langfuse\.`)
+      priority: 10000                       # above the host rules of LiteLLM
+      middlewares: [{ name: root-to-chat }]
+      services: [{ name: chat-ui, port: 80 }]

@@ -398,6 +398,9 @@ spec:
               valueFrom: { secretKeyRef: { name: langfuse-s3-auth, key: accessKey } }
             - name: S3_SECRET_KEY
               valueFrom: { secretKeyRef: { name: langfuse-s3-auth, key: secretKey } }
+            - { name: LLM_GUARD_URL, value: "http://llm-guard:8000" }
+            - name: RAG_ADMINS                  # logins allowed to change the shared and industry knowledge bases
+              valueFrom: { configMapKeyRef: { name: rag-admins, key: RAG_ADMINS, optional: true } }
           ports: [{ containerPort: 8000 }]
           startupProbe:
             httpGet: { path: /healthz, port: 8000 }

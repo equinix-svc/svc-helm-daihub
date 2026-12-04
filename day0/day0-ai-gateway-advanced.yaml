@@ -112,6 +112,7 @@ write_files:
       # Shared admin login: the same account for the chat page (Traefik basic auth), the LiteLLM admin UI and Langfuse
       HASH="$(printf '%s' "$LF_PASS" | openssl passwd -apr1 -stdin)"
       $K -n ai-gateway create secret generic basic-auth --from-literal=users="$LF_EMAIL:$HASH"
+      $K -n ai-gateway create configmap rag-admins --from-literal=RAG_ADMINS="$LF_EMAIL"
       $K -n ai-gateway create configmap site-fqdn --from-literal=FQDN="${FQDN:-}"
 
       fetch() {   # fetch <path in repo> <file name in the manifests directory>

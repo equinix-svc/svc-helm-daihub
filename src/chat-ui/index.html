@@ -27,7 +27,7 @@ body{font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Tahoma,Verdana,Robo
 .sdot.ok{background:#38a169}.sdot.bad{background:var(--red)}
 
 /* gradient bar */
-.bar{background:linear-gradient(110deg,#46006a 0%,#33207f 40%,#2335a0 70%,#1259d2 100%);color:#fff;flex-shrink:0;display:flex;align-items:center;flex-wrap:wrap;gap:.6rem;padding:.65rem 1.5rem}
+.bar{background:linear-gradient(110deg,#46006a 0%,#33207f 40%,#2335a0 70%,#1259d2 100%);color:#fff;flex-shrink:0;display:flex;align-items:center;flex-wrap:wrap;gap:.45rem;padding:.65rem 1.25rem}
 .ver{font-size:.68rem;opacity:.7;margin-left:.1rem}
 .pbtn{font-family:inherit;font-size:.76rem;font-weight:600;color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.32);border-radius:20px;padding:.36rem .95rem;cursor:pointer;white-space:nowrap}
 .pbtn:hover{background:rgba(255,255,255,.24)}
@@ -37,7 +37,7 @@ body{font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Tahoma,Verdana,Robo
 .seg button.active{background:#fff;color:var(--ink)}
 #pickers{display:contents}
 .bar label{font-size:.72rem;opacity:.85}
-.bar select,.bar input{font-family:inherit;font-size:.76rem;font-weight:600;border-radius:20px;border:1px solid rgba(255,255,255,.32);background:rgba(255,255,255,.14);color:#fff;padding:.34rem .7rem;max-width:210px}
+.bar select,.bar input{font-family:inherit;font-size:.76rem;font-weight:600;border-radius:20px;border:1px solid rgba(255,255,255,.32);background:rgba(255,255,255,.14);color:#fff;padding:.34rem .5rem;max-width:175px}
 .bar select option{color:#1d1d1d}
 .bar input::placeholder{color:rgba(255,255,255,.65)}
 
@@ -51,6 +51,25 @@ body{font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Tahoma,Verdana,Robo
 .tseg button:disabled{color:#a3a9b6;cursor:not-allowed}
 .studio{flex:1;display:flex;min-height:0;padding:1rem 1.25rem}
 .studio iframe{flex:1;border:0;border-radius:var(--radius);box-shadow:var(--shadow);background:#f1f5f8}
+
+/* RAG tab */
+.kb-row{display:flex;justify-content:space-between;gap:.5rem;width:100%;font-family:inherit;font-size:.78rem;font-weight:600;text-align:left;color:var(--ink);background:#fff;border:1px solid var(--border);border-radius:8px;padding:.6rem .7rem;margin-top:.5rem;cursor:pointer}
+.kb-row small{color:var(--text3);font-weight:600;white-space:nowrap}
+.kb-row.active{background:var(--lilac);border-color:var(--plum)}
+.info.kb-note{margin:.75rem 0 0}
+.drop{display:block;border:1.5px dashed #1259d2;border-radius:10px;color:#1259d2;text-align:center;font-size:.8rem;padding:1.4rem 1rem;margin-top:.75rem;cursor:pointer}
+.drop.over{background:#eaf1ff}
+#upload-log div{font-size:.75rem;margin-top:.45rem;color:#5b6478}
+#upload-log div.ok{color:#276749}#upload-log div.bad{color:var(--red)}
+#kb-docs table{font-size:.77rem;margin-top:.8rem}
+#kb-docs th,#kb-docs td{text-align:left;padding:.45rem .4rem;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+#kb-docs .del{font-family:inherit;font-size:.7rem;font-weight:600;color:var(--red);background:none;border:1px solid var(--border);border-radius:14px;padding:.18rem .6rem;cursor:pointer}
+.kb-empty,.kb-hint{font-size:.76rem;color:#5b6478;line-height:1.5;margin-top:.75rem}
+.kb-test textarea{width:100%;font-family:inherit;font-size:.78rem;border:1px solid var(--border);border-radius:8px;padding:.55rem;margin-top:.6rem;resize:vertical}
+.kb-btn{font-family:inherit;font-size:.76rem;font-weight:600;color:#fff;background:var(--ink);border:0;border-radius:8px;padding:.45rem 1rem;margin-top:.4rem;cursor:pointer}
+.hit{border:1px solid var(--border);border-left:3px solid var(--plum);border-radius:6px;padding:.5rem .6rem;margin-top:.55rem;font-size:.73rem;line-height:1.45}
+.hit b{display:flex;justify-content:space-between;gap:.5rem;overflow-wrap:anywhere}
+.hit p{margin-top:.3rem;color:#4a4f63;white-space:pre-wrap;overflow-wrap:anywhere;max-height:9.5em;overflow:auto}
 
 /* tabs */
 .tabs{background:#fff;border-bottom:1px solid var(--border);box-shadow:0 1px 2px rgba(0,0,0,.05);display:flex;gap:1.2rem;padding:0 1.5rem;flex-shrink:0}
@@ -240,6 +259,7 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
   <a class="nav active" href="/chat/" aria-current="page">Distributed AI Hub Chat</a>
   <a class="nav" href="/ui/" target="_blank" rel="noopener">LiteLLM Dashboard</a>
   <a class="nav" id="nav-langfuse" href="http://localhost:3000" target="_blank" rel="noopener">Langfuse Dashboard</a>
+  <a class="nav" href="http://localhost:6333/dashboard" target="_blank" rel="noopener" title="Qdrant has no login of its own: it opens through an SSH tunnel">Qdrant Dashboard</a>
   <span class="grow"></span>
   <span class="who"><span class="sdot" id="dot"></span><span id="status">Checking...</span></span>
   <span class="who" id="who" hidden>Signed in as <b id="user-name"></b></span>
@@ -251,6 +271,7 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
   <div class="seg" title="RAG adds passages from the knowledge base to your request">
     <button type="button" id="rag-off" class="active">Standard</button><button type="button" id="rag-on">RAG</button>
   </div>
+  <label for="kb">Knowledge</label><select id="kb" title="Knowledge base used by RAG"><option value="shared">Hub shared</option></select>
   <span class="grow"></span>
   <input id="key" type="password" placeholder="LiteLLM key (sk-...)" autocomplete="off" hidden>
   <button class="pbtn" id="mykey" type="button">Use my own key</button>
@@ -259,6 +280,7 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
 <div class="targets" id="targets" aria-label="Test target"></div>
 <nav class="tabs">
   <button class="tab active" type="button" data-tab="chat">Chat</button>
+  <button class="tab" type="button" data-tab="rag">RAG</button>
   <button class="tab" type="button" data-tab="studio">Design Studio</button>
   <button class="tab" type="button" data-tab="links">Web Interfaces</button>
 </nav>
@@ -347,6 +369,33 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
       <div class="ent-section"><div class="ent-meta" id="ent-meta">min confidence: —</div><div id="ent-out"><span class="muted">Nothing scanned yet.</span></div></div>
       <div class="phase-label">Request telemetry</div>
       <div class="ent-section"><div class="ent-meta">verdict · usage · cost · latency</div><div id="tele-out"><span class="muted">Send a message to see it.</span></div></div>
+    </div>
+  </aside>
+</div>
+
+<div class="body" id="tab-rag" hidden>
+  <aside class="card scenarios">
+    <div class="card-h"><h2>Knowledge Bases</h2></div>
+    <div class="info">RAG adds passages from one knowledge base to your request. Choose the base to manage or to chat with.</div>
+    <div class="scroll" id="kb-list"></div>
+  </aside>
+  <section class="card chat-wrap">
+    <div class="card-h"><h2 id="kb-title">Documents</h2><span class="aux" id="kb-rights"></span></div>
+    <div class="scroll">
+      <div class="info kb-note" id="kb-note"></div>
+      <label class="drop" id="drop">Drop <b>.txt</b> or <b>.md</b> files here, or click to choose
+        <input type="file" id="files" accept=".txt,.md,text/plain,text/markdown" multiple hidden></label>
+      <div id="upload-log"></div>
+      <div id="kb-docs"></div>
+    </div>
+  </section>
+  <aside class="card sidebar kb-test">
+    <div class="card-h"><h2>Test Search</h2></div>
+    <div class="scroll">
+      <p class="kb-hint">See which passages a question brings back from this base, without calling a model.</p>
+      <textarea id="kb-q" rows="3" placeholder="Ask something about these documents"></textarea>
+      <button class="kb-btn" type="button" id="kb-go">Search</button>
+      <div id="kb-hits"></div>
     </div>
   </aside>
 </div>
@@ -496,6 +545,7 @@ async function send() {
   const caller = run && run.context && run.context.caller;
   const policy = run ? run.policy : (scn && scn.policy) || null;
   const rag = ragOn || !!(run ? run.rag : scn && scn.rag);
+  const kb = (run ? run.rag : scn && scn.rag) ? 'shared' : kbEl.value;   // RAG scenarios use their documents in Hub shared
   appendMsg('user', `<pre>${esc(text)}</pre>`,
     run && scn.inlineFiles.length ? `<span class="latency-badge">📎 ${scn.inlineFiles.map(f => esc(f.path.split('/').pop())).join(', ')} inlined into the prompt</span>` : '');
   showTyping();
@@ -538,7 +588,7 @@ async function send() {
   const t0 = Date.now();
   let res = null;
   try {
-    const r = await fetch('api/v1/chat/completions', { method: 'POST', headers: reqHeaders(useCaseFor(text)), body: JSON.stringify(buildBody(sendText, run, policy, rag)) });
+    const r = await fetch('api/v1/chat/completions', { method: 'POST', headers: reqHeaders(useCaseFor(text)), body: JSON.stringify(buildBody(sendText, run, policy, rag, kb)) });
     const latencyMs = Date.now() - t0;
     const latencyStr = latencyMs >= 1000 ? `${(latencyMs/1000).toFixed(1)}s` : `${latencyMs}ms`;
     if (r.status === 429) throw new Error('Rate or budget limit reached for this key (the demo key allows 30 requests per minute).');
@@ -574,8 +624,9 @@ async function send() {
       setCard('guard', secretsFound ? 'detected' : 'clean', secretsFound ? 'Secret found — redacted before the model.' : 'No injection or secret found.');
 
       let chunks = [];
-      if (rag) { try { chunks = (await post('api/retrieve', { query: sendText, top_k: 3 })).chunks || []; } catch { /* sources are informational */ } }
-      const sources = !rag ? '' : `<span class="latency-badge">📚 ${chunks.length ? chunks.map(c => `${esc(c.source.split('/').pop())} (${c.score})`).join(' · ') : 'RAG: nothing retrieved'}</span>`;
+      if (rag) { try { chunks = (await post('api/kb/search', { kb, query: sendText, top_k: 3 })).chunks || []; } catch { /* sources are informational */ } }
+      const found = chunks.length ? chunks.map(c => `${esc(c.source.split('/').pop())} (${c.score})`).join(' · ') : 'RAG: nothing retrieved';
+      const sources = !rag ? '' : `<span class="latency-badge">📚 ${esc(kbLabel(kb))}: ${kb === 'mine' && ownKey ? 'not used with your own key' : found}</span>`;
       appendMsg('assistant', `<pre>${esc(content)}</pre>`, `<span class="backend-badge">⚡ ${esc(backend)}</span><span class="latency-badge">⏱ ${latencyStr}</span>${sources}`);
 
       const pdec = (r.headers.get('x-policy-decision') || '').match(/^(\w+); rule=([\w-]+); audit=([\w-]+)/);   // policy-judge guardrail
@@ -1171,11 +1222,12 @@ async function runAllRuns(it) {
   }
 }
 
-function buildBody(content, run, policy, rag) {
+function buildBody(content, run, policy, rag, kb) {
   const b = { model: modelEl.value, messages: [{ role: 'user', content }] };
   if (rag) b.guardrails = ['rag-augment'];
   if (run && run.context) b.metadata = run.context;                                    // e.g. {caller: {role, authorizationRef}}
   if (policy) b.metadata = { ...(b.metadata || {}), policy: { rules: policy } };       // semantic policy judge
+  if (rag) b.metadata = { ...(b.metadata || {}), rag: { kb: kb || 'shared' } };        // knowledge base to search
   if (run && run.cache) b.cache = { 'use-cache': true, namespace: window.CURRENT_USER || 'demo' };   // opt-in Redis cache, per user
   return b;
 }
@@ -1310,7 +1362,7 @@ function renderChecks(run, res) {
 // diagram studio/hubs/<id>.json).
 const TARGETS = [
   { key: 'region',  label: 'Region hub',    options: [['par', 'Paris', true], ['fra', 'Frankfurt'], ['lon', 'London'], ['was', 'Washington DC'], ['sin', 'Singapore']] },
-  { key: 'gateway', label: 'AI Gateway',    options: [['litellm', 'LiteLLM', true], ['portkey', 'Portkey'], ['panw', 'Palo Alto AI Gateway NE'], ['iterate', 'iterate.ai'], ['zenlayer', 'Zenlayer']] },
+  { key: 'gateway', label: 'AI Gateway',    options: [['litellm', 'LiteLLM', true], ['portkey', 'Portkey'], ['panw', 'Palo Alto AI Gateway NE'], ['iterate', 'iterate.ai (AgentWatch)'], ['zenlayer', 'Zenlayer']] },
   { key: 'guard',   label: 'AI Guardrails', options: [['llmguard', 'LLM Guard + Presidio', true], ['airs', 'Prisma AIRS'], ['f5', 'F5 AI Guardrails']] },
   { key: 'obs',     label: 'Observability', options: [['langfuse', 'Langfuse', true], ['grafana', 'Grafana + InfluxDB']] },
 ];
@@ -1330,12 +1382,114 @@ function showStudio() {
   if (f.getAttribute('src') !== src) f.setAttribute('src', src);
 }
 
+// ── Knowledge bases (RAG tab) ────────────────────────────────────────────────
+// Rights are enforced by rag-service from the browser login; the page only shows what it is told.
+const kbEl = document.getElementById('kb');
+let kbInfo = { kbs: [{ id: 'shared', label: 'Hub shared' }], limits: {} };
+const kbLabel = id => (kbInfo.kbs.find(k => k.id === id) || { label: id }).label;
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+async function kbCall(path, body) {
+  const r = await fetch('api/kb/' + path, body ? { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) } : undefined);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : r.status === 413 ? 'file too large' : 'HTTP ' + r.status);
+  return d;
+}
+async function loadKbs() {
+  const list = document.getElementById('kb-list');
+  try { kbInfo = await kbCall('list'); }
+  catch (e) { list.replaceChildren(el('p', 'Knowledge bases unavailable: ' + e.message, 'kb-empty')); return; }
+  const chosen = kbEl.value;
+  kbEl.replaceChildren(...kbInfo.kbs.map(k => new Option(k.label, k.id)));
+  kbEl.value = kbInfo.kbs.some(k => k.id === chosen) ? chosen : 'shared';
+  drawKbs();
+}
+function drawKbs() {
+  document.getElementById('kb-list').replaceChildren(...kbInfo.kbs.map(k => {
+    const b = el('button', undefined, 'kb-row' + (k.id === kbEl.value ? ' active' : ''));
+    b.type = 'button';
+    b.append(el('span', k.label), el('small', k.docs === undefined ? '' : k.docs + (k.docs === 1 ? ' doc' : ' docs')));
+    b.onclick = () => { kbEl.value = k.id; document.getElementById('upload-log').replaceChildren(); document.getElementById('kb-hits').replaceChildren(); drawKbs(); };
+    return b;
+  }));
+  const k = kbInfo.kbs.find(x => x.id === kbEl.value) || kbInfo.kbs[0], l = kbInfo.limits;
+  document.getElementById('kb-title').textContent = k.label;
+  document.getElementById('kb-rights').textContent = k.writable ? 'You can add and delete' : 'Read only';
+  document.getElementById('kb-note').textContent = k.id === 'mine'
+    ? `Private to your login and removed after ${l.mineHours || 24} hours (up to ${l.mineDocs || 20} documents). Passages used in an answer appear in the traces that administrators can read. Not usable with your own key. Do not upload real personal or confidential data.`
+    : (k.writable ? 'Visible to everyone who can sign in: their RAG questions may quote these documents. Do not upload real personal or confidential data.'
+                  : 'Everyone can search this base; only an administrator can change it.');
+  document.getElementById('drop').hidden = !k.writable;
+  loadDocs(k);
+}
+async function loadDocs(k) {
+  const box = document.getElementById('kb-docs');
+  let docs;
+  try { docs = (await kbCall('docs?kb=' + encodeURIComponent(k.id))).docs; }
+  catch (e) { box.replaceChildren(el('p', 'Documents unavailable: ' + e.message, 'kb-empty')); return; }
+  if (k.id !== kbEl.value) return;                    // another base was chosen meanwhile
+  if (!docs.length) { box.replaceChildren(el('p', 'No document in this base yet.', 'kb-empty')); return; }
+  const t = el('table'), head = t.insertRow();
+  ['Document', 'Passages', k.id === 'mine' ? 'Removed' : 'Added', ''].forEach(h => head.appendChild(el('th', h)));
+  docs.forEach(d => {
+    const tr = t.insertRow(), when = k.id === 'mine' ? d.expires : d.added;
+    tr.insertCell().textContent = d.name;
+    tr.insertCell().textContent = d.chunks;
+    tr.insertCell().textContent = when ? new Date(when * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '–';
+    const c = tr.insertCell();
+    if (k.writable) {
+      const b = el('button', 'Delete', 'del'); b.type = 'button';
+      b.onclick = async () => {
+        if (!confirm('Delete "' + d.name + '" from ' + k.label + '?')) return;
+        try { await kbCall('delete', { kb: k.id, name: d.name }); } catch (e) { logUpload(d.name + ': ' + e.message, 'bad'); }
+        loadKbs();
+      };
+      c.appendChild(b);
+    }
+  });
+  box.replaceChildren(t);
+}
+function logUpload(text, cls) { const e = el('div', text, cls); document.getElementById('upload-log').prepend(e); return e; }
+async function upload(files) {
+  const kb = kbEl.value;
+  for (const f of files) {
+    const line = logUpload(f.name + ': checking and indexing…', '');
+    try {
+      if (!/\.(txt|md)$/i.test(f.name)) throw new Error('only .txt and .md files');
+      if (f.size > 4 * (kbInfo.limits.chars || 200000)) throw new Error('file too large');
+      const r = await kbCall('upload', { kb, name: f.name, text: await f.text() });
+      line.textContent = `${r.name}: added, ${r.chunks} passage${r.chunks === 1 ? '' : 's'}`; line.className = 'ok';
+    } catch (e) { line.textContent = f.name + ': ' + e.message; line.className = 'bad'; }
+  }
+  loadKbs();
+}
+async function testSearch() {
+  const q = document.getElementById('kb-q').value.trim(), box = document.getElementById('kb-hits');
+  if (!q) return;
+  box.replaceChildren(el('p', 'Searching…', 'kb-empty'));
+  try {
+    const chunks = (await kbCall('search', { kb: kbEl.value, query: q, top_k: 3 })).chunks;
+    box.replaceChildren(...(chunks.length ? chunks.map(c => {
+      const d = el('div', undefined, 'hit'), h = el('b');
+      h.append(el('span', c.source.split('/').pop()), el('span', c.score));
+      d.append(h, el('p', c.text));
+      return d;
+    }) : [el('p', 'Nothing retrieved.', 'kb-empty')]));
+  } catch (e) { box.replaceChildren(el('p', 'Search failed: ' + e.message, 'kb-empty')); }
+}
+const dropEl = document.getElementById('drop'), filesEl = document.getElementById('files');
+filesEl.onchange = () => { upload([...filesEl.files]); filesEl.value = ''; };
+['dragenter', 'dragover'].forEach(n => dropEl.addEventListener(n, e => { e.preventDefault(); dropEl.classList.add('over'); }));
+['dragleave', 'drop'].forEach(n => dropEl.addEventListener(n, e => { e.preventDefault(); dropEl.classList.remove('over'); }));
+dropEl.addEventListener('drop', e => upload([...e.dataTransfer.files]));
+document.getElementById('kb-go').onclick = testSearch;
+kbEl.addEventListener('change', () => { setRag(true); if (!document.getElementById('tab-rag').hidden) drawKbs(); });
+
 // ── Page controls ────────────────────────────────────────────────────────────
 const LINKS = [   // [label, url, note]: the first two are on the node itself, the others are cluster-internal (SSH tunnel)
   ['LiteLLM Dashboard', '/ui/', 'login: the admin account'],
-  ['LiteLLM API', '/', 'Bearer <key>'],
+  ['LiteLLM API', '/v1/models', 'base URL /v1, Bearer <key>'],
   ['Langfuse Dashboard', 'http://localhost:3000', 'SSH tunnel'],
-  ['Qdrant', 'http://localhost:6333/dashboard', 'SSH tunnel'],
+  ['Qdrant Dashboard', 'http://localhost:6333/dashboard', 'SSH tunnel'],
   ['SeaweedFS', 'http://localhost:8888', 'SSH tunnel'],
 ];
 function drawLinks() {
@@ -1396,8 +1550,9 @@ modelEl.addEventListener('change', syncCrumb);
 document.querySelectorAll('.card-h').forEach(h => h.addEventListener('click', () => h.parentElement.classList.toggle('closed')));
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === t));
-  ['chat', 'studio', 'links'].forEach(n => { document.getElementById('tab-' + n).hidden = n !== t.dataset.tab; });
+  ['chat', 'rag', 'studio', 'links'].forEach(n => { document.getElementById('tab-' + n).hidden = n !== t.dataset.tab; });
   if (t.dataset.tab === 'studio') showStudio();
+  if (t.dataset.tab === 'rag') loadKbs();
 }));
 try { keyEl.value = sessionStorage.getItem('dai_key') || ''; } catch {}
 fetch('config.json').then(r => r.ok ? r.json() : {}).catch(() => ({})).then(c => {
@@ -1407,6 +1562,7 @@ fetch('config.json').then(r => r.ok ? r.json() : {}).catch(() => ({})).then(c =>
 welcome(); drawLinks(); drawTargets(); setMode(); connect();
 renderVerticals();
 loadPack().then(() => renderVerticals());
+loadKbs();
 
 
 </script>

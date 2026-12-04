@@ -12,7 +12,7 @@ server {
   location = /chat/config.json { default_type application/json; add_header Cache-Control "no-store"; return 200 '{"fqdn":"${FQDN}"}'; }
   # who passed the browser login (Traefik sets the header, replacing anything the client sent)
   location = /chat/api/whoami { default_type application/json; add_header Cache-Control "no-store"; return 200 '{"user":"$http_x_webauth_user"}'; }
-  # previews for the side panel: PII entities, secrets, and the knowledge base passages behind a RAG answer
+  # previews for the side panel: PII entities and secrets
   location = /chat/api/analyze {
     resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
     set $svc http://presidio-analyzer.ai-gateway.svc.cluster.local:3000;
@@ -29,13 +29,16 @@ server {
     proxy_set_header Authorization "";
     proxy_read_timeout 60s;
   }
-  location = /chat/api/retrieve {
+  # knowledge bases of the RAG tab: rag-service decides rights from the signed-in user, so the header is set here
+  location /chat/api/kb/ {
     resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
     set $svc http://rag-service.ai-gateway.svc.cluster.local:8000;
-    rewrite ^ /retrieve break;
+    rewrite ^/chat/api/(.*)$ /$1 break;
     proxy_pass $svc;
     proxy_set_header Authorization "";
-    proxy_read_timeout 60s;
+    proxy_set_header X-WebAuth-User $http_x_webauth_user;
+    client_max_body_size 1m;
+    proxy_read_timeout 300s;                  # every passage of an upload is checked by LLM Guard
   }
   location /chat/api/ {
     # resolved at request time (and not at startup), so nginx starts even before LiteLLM exists; a full name because
