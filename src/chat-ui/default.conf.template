@@ -1,9 +1,21 @@
 # Serves the chat page at /chat/ and proxies /chat/api/ to LiteLLM. When a request carries no key, the demo key is added
 # (DEMO_KEY comes from Secret chat-demo-key; the browser never sees it). A request with its own key in X-Api-Key uses that key.
+# Also serves the Qdrant dashboard to administrators (RAG_ADMINS, the same list that may change the shared knowledge bases).
 # The Authorization header carries the browser login (Traefik basic auth), so a user's own LiteLLM key travels in X-Api-Key.
 map $http_x_api_key $llm_auth {
   default "Bearer $http_x_api_key";
   ""      "Bearer ${DEMO_KEY}";
+}
+# Qdrant has no login of its own: the signed-in user is let through only when listed in RAG_ADMINS (comma separated)
+map "$http_x_webauth_user:${RAG_ADMINS}" $qdrant_admin {
+  default 0;
+  "~*^([^:,]+):(?:[^,]*,)*\1(?:,|$)" 1;
+}
+# a browser sends the login along with requests started by other sites: changes are accepted only from this site's pages
+map "$request_method:$http_sec_fetch_site" $qdrant_cross_write {
+  default 0;
+  "~^(GET|HEAD):" 0;
+  "~:(cross-site|same-site)$" 1;
 }
 server {
   listen 80;
@@ -39,6 +51,19 @@ server {
     proxy_set_header X-WebAuth-User $http_x_webauth_user;
     client_max_body_size 1m;
     proxy_read_timeout 300s;                  # every passage of an upload is checked by LLM Guard
+  }
+  # the Qdrant dashboard and the parts of its API it calls, at the paths it expects
+  location ~ ^/(?:(?:dashboard|collections|cluster|aliases|snapshots|issues|locks|profiler)(?:/|$)|telemetry$) {
+    default_type text/plain;
+    if ($qdrant_admin = 0) { return 403 "Qdrant is for the Hub administrators.\n"; }
+    if ($qdrant_cross_write) { return 403 "Request from another site refused.\n"; }
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+    set $qdrant http://qdrant.ai-gateway.svc.cluster.local:6333;
+    proxy_pass $qdrant;
+    proxy_http_version 1.1;
+    proxy_set_header Authorization "";
+    proxy_read_timeout 180s;
+    client_max_body_size 50m;
   }
   location /chat/api/ {
     # resolved at request time (and not at startup), so nginx starts even before LiteLLM exists; a full name because

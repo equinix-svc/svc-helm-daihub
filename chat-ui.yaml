@@ -24,6 +24,8 @@ spec:
               valueFrom: { configMapKeyRef: { name: site-fqdn, key: FQDN, optional: true } }
             - name: DEMO_KEY                    # the page needs no key: nginx adds this one to requests that carry none
               valueFrom: { secretKeyRef: { name: chat-demo-key, key: DEMO_KEY, optional: true } }
+            - name: RAG_ADMINS                  # logins that may open the Qdrant dashboard
+              valueFrom: { configMapKeyRef: { name: rag-admins, key: RAG_ADMINS, optional: true } }
           ports: [{ containerPort: 80 }]
           readinessProbe: { httpGet: { path: /chat/, port: 80 }, periodSeconds: 5 }
           resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 64Mi } }
@@ -166,4 +168,22 @@ spec:
       match: Path(`/`) && !HostRegexp(`^langfuse\.`)
       priority: 10000                       # above the host rules of LiteLLM
       middlewares: [{ name: root-to-chat }]
+      services: [{ name: chat-ui, port: 80 }]
+---
+# The Qdrant dashboard at /dashboard, behind the same browser login. nginx in the chat page lets only the logins listed in
+# ConfigMap rag-admins through. The API paths are the ones the dashboard calls; /telemetry only exactly, because LiteLLM
+# has routes below it.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: { name: qdrant-dashboard, namespace: ai-gateway }
+spec:
+  entryPoints: [web, websecure]
+  routes:
+    - kind: Rule
+      match: >-
+        (PathPrefix(`/dashboard`) || PathPrefix(`/collections`) || PathPrefix(`/cluster`) || PathPrefix(`/aliases`) ||
+        PathPrefix(`/snapshots`) || PathPrefix(`/issues`) || PathPrefix(`/locks`) || PathPrefix(`/profiler`) ||
+        Path(`/telemetry`)) && !HostRegexp(`^langfuse\.`)
+      priority: 10000                       # above the host rules of LiteLLM
+      middlewares: [{ name: basic-auth }]
       services: [{ name: chat-ui, port: 80 }]

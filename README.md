@@ -26,6 +26,14 @@ Helm values, manifests, scripts and Day 0 templates of the Equinix Distributed A
 | Upload check | LLM Guard judges the file paragraph by paragraph (rules for documents, less strict than for chat prompts); a flagged file is refused and the paragraph is shown |
 | Administrators | `kubectl -n ai-gateway create configmap rag-admins --from-literal=RAG_ADMINS=<login>,<login>`, then restart `deploy/rag-service`; Day 0 creates it with `ADMIN_EMAIL` |
 
+## Qdrant dashboard
+
+| Item | Value |
+|---|---|
+| Address | `/dashboard` on the site, with the chat page's login |
+| Who | logins listed in ConfigMap `rag-admins` (restart `deploy/chat-ui` and `deploy/rag-service` after a change) |
+| Rights | full: read, change and delete every collection, including users' private documents |
+
 No secret is in these files: Day 0 creates the Kubernetes Secrets on the node.
 
 The design documentation is internal.
