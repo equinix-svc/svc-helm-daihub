@@ -1,418 +1,290 @@
 {
  "title": "Distributed AI Hub · Paris (3 nodes)",
- "zones": [
-  {
-   "id": "z1",
-   "name": "Node 1 · Paris",
-   "x": 60,
-   "y": 170,
-   "w": 380,
-   "h": 260,
-   "col": "#7fd6ff",
-   "fill": 0.06,
-   "align": "right",
-   "info": "Equinix Network Edge virtual device: k3s server and a member of etcd"
-  },
-  {
-   "id": "z2",
-   "name": "Node 2 · Paris",
-   "x": 480,
-   "y": 170,
-   "w": 380,
-   "h": 260,
-   "col": "#7fd6ff",
-   "fill": 0.06,
-   "align": "right",
-   "info": "Equinix Network Edge virtual device: k3s server and a member of etcd"
-  },
-  {
-   "id": "z3",
-   "name": "Node 3 · Paris",
-   "x": 900,
-   "y": 170,
-   "w": 380,
-   "h": 260,
-   "col": "#7fd6ff",
-   "fill": 0.06,
-   "align": "right",
-   "info": "Equinix Network Edge virtual device: k3s server and a member of etcd"
-  },
-  {
-   "id": "zS",
-   "name": "namespace ai-gateway",
-   "x": 1340,
-   "y": 170,
-   "w": 420,
-   "h": 560,
-   "col": "#b28cff",
-   "fill": 0.07,
-   "info": "The Hub services. Kubernetes places the copies on the three nodes."
-  },
-  {
-   "id": "zM",
-   "name": "Model APIs",
-   "x": 1850,
-   "y": 170,
-   "w": 200,
-   "h": 300,
-   "col": "#ffb020",
-   "fill": 0.06,
-   "info": "Hosted models, reached through Internet Access"
-  }
- ],
- "buses": [
-  {
-   "id": "ing",
-   "name": "public ingress",
-   "dir": "h",
-   "x": 100,
-   "y": 120,
-   "len": 900,
-   "col": "#ff2a8a",
-   "state": "up",
-   "info": "One public name; each node also has its own"
-  },
-  {
-   "id": "fab",
-   "name": "Equinix Fabric private network",
-   "dir": "h",
-   "x": 100,
-   "y": 520,
-   "len": 1160,
-   "col": "#7fd6ff",
-   "state": "up",
-   "info": "Private Layer 2 between the three nodes"
-  }
- ],
+ "asOf": "4 December 2026",
+ "clients": {
+  "title": "Applications, agents, browsers",
+  "about": "Callers of the gateway: HTTPS with a login (pages) or an API key."
+ },
+ "dns": {
+  "title": "DNS",
+  "lines": [
+   "one public name, plus langfuse.<name>",
+   "one A record per node"
+  ],
+  "about": "A client reaches any of the three nodes."
+ },
+ "link": "HTTPS 443",
  "nodes": [
   {
-   "id": "users",
-   "type": "cloudusers",
-   "name": "Users\nHTTPS",
-   "x": 502,
-   "y": -28,
-   "state": "up",
-   "info": "Browsers and applications, over HTTPS with a login or an API key"
-  },
-  {
-   "id": "tr1",
-   "type": "traefik",
-   "name": "Traefik\n80 / 443",
-   "x": 82,
-   "y": 292,
-   "state": "up",
-   "info": "Ingress with Let's Encrypt certificates and the browser login",
-   "lp": "bottom"
-  },
-  {
-   "id": "k1",
-   "type": "k3s",
-   "name": "k3s server\netcd + API",
-   "x": 202,
-   "y": 252,
-   "state": "up",
-   "info": "Control plane and workloads"
-  },
-  {
-   "id": "h1",
-   "type": "ne",
-   "name": "Host OS\nDebian 12",
-   "x": 322,
-   "y": 252,
-   "state": "up",
-   "info": "Bring-your-own-image virtual device"
-  },
-  {
-   "id": "tr2",
-   "type": "traefik",
-   "name": "Traefik\n80 / 443",
-   "x": 502,
-   "y": 292,
-   "state": "up",
-   "info": "Ingress with Let's Encrypt certificates and the browser login",
-   "lp": "bottom"
-  },
-  {
-   "id": "k2",
-   "type": "k3s",
-   "name": "k3s server\netcd + API",
-   "x": 622,
-   "y": 252,
-   "state": "up",
-   "info": "Control plane and workloads"
-  },
-  {
-   "id": "h2",
-   "type": "ne",
-   "name": "Host OS\nDebian 12",
-   "x": 742,
-   "y": 252,
-   "state": "up",
-   "info": "Bring-your-own-image virtual device"
-  },
-  {
-   "id": "tr3",
-   "type": "traefik",
-   "name": "Traefik\n80 / 443",
-   "x": 922,
-   "y": 292,
-   "state": "up",
-   "info": "Ingress with Let's Encrypt certificates and the browser login",
-   "lp": "bottom"
-  },
-  {
-   "id": "k3",
-   "type": "k3s",
-   "name": "k3s server\netcd + API",
-   "x": 1042,
-   "y": 252,
-   "state": "up",
-   "info": "Control plane and workloads"
-  },
-  {
-   "id": "h3",
-   "type": "ne",
-   "name": "Host OS\nDebian 12",
-   "x": 1162,
-   "y": 252,
-   "state": "up",
-   "info": "Bring-your-own-image virtual device"
-  },
-  {
-   "id": "fabric",
-   "type": "fabric",
-   "name": "Equinix Fabric\nprivate network",
-   "x": 652,
-   "y": 612,
-   "state": "up",
-   "info": "EVPLAN, any-to-any: etcd, k3s API, kubelet and pod traffic stay on it",
-   "lp": "bottom"
-  },
-  {
-   "id": "litellm",
-   "type": "litellm",
-   "name": "LiteLLM\n× 2",
-   "x": 1632,
-   "y": 222,
-   "state": "up",
-   "info": "AI gateway: model pool, keys, budgets; access-control and policy-judge guardrails run inside it"
-  },
-  {
-   "id": "guard",
-   "type": "llmguard",
-   "name": "LLM Guard\n× 3",
-   "x": 1502,
-   "y": 222,
-   "state": "up",
-   "info": "Prompt injection blocking and secret redaction"
-  },
-  {
-   "id": "presidio",
-   "type": "presidio",
-   "name": "Presidio\n× 2",
-   "x": 1372,
-   "y": 222,
-   "state": "up",
-   "info": "Masks personal data before and after the model"
-  },
-  {
-   "id": "rag",
-   "type": "rag",
-   "name": "RAG service\n× 1",
-   "x": 1372,
-   "y": 347,
-   "state": "up",
-   "info": "Embeds in process and retrieves passages for RAG requests"
-  },
-  {
-   "id": "qdrant",
-   "type": "qdrant",
-   "name": "Qdrant\n× 1",
-   "x": 1502,
-   "y": 347,
-   "state": "up",
-   "info": "Vector database of the knowledge base"
-  },
-  {
-   "id": "lf",
-   "type": "obs",
-   "name": "Langfuse\n× 2",
-   "x": 1632,
-   "y": 347,
-   "state": "up",
-   "info": "Traces of every request: web and worker"
-  },
-  {
-   "id": "pg",
-   "type": "postgres",
-   "name": "Postgres\n× 1",
-   "x": 1372,
-   "y": 472,
-   "state": "up",
-   "info": "LiteLLM and Langfuse data"
-  },
-  {
-   "id": "redis",
-   "type": "redis",
-   "name": "Redis\n× 1",
-   "x": 1502,
-   "y": 472,
-   "state": "up",
-   "info": "Router state, opt-in response cache, Langfuse queues"
-  },
-  {
-   "id": "ch",
-   "type": "influx",
-   "name": "ClickHouse\n× 1",
-   "x": 1632,
-   "y": 472,
-   "state": "up",
-   "info": "Langfuse analytics store"
-  },
-  {
-   "id": "s3",
-   "type": "minio",
-   "name": "SeaweedFS\nS3 × 1",
-   "x": 1372,
-   "y": 597,
-   "state": "up",
-   "info": "Object store for traces and RAG documents"
-  },
-  {
-   "id": "chat",
-   "type": "demo",
-   "name": "Chat page\n× 1",
-   "x": 1502,
-   "y": 597,
-   "state": "up",
-   "info": "This page"
-  },
-  {
-   "id": "groq",
-   "type": "groq",
-   "name": "Groq\nQwen",
-   "x": 1902,
-   "y": 222,
-   "state": "up",
-   "info": "Hosted model in the llm-pool"
-  },
-  {
-   "id": "gemini",
-   "type": "gemini",
-   "name": "Google\nGemini Flash",
-   "x": 1902,
-   "y": 342,
-   "state": "up",
-   "info": "Hosted model in the llm-pool"
-  }
- ],
- "links": [
-  {
-   "id": "lu",
-   "a": "users",
-   "b": "ing",
-   "kind": "internet",
-   "label": "HTTPS",
-   "state": "up"
-  },
-  {
-   "id": "li1",
-   "a": "ing",
-   "b": "tr1",
-   "kind": "internet",
-   "label": "",
-   "state": "up"
-  },
-  {
-   "id": "lf1",
-   "a": "fab",
-   "b": "h1",
-   "kind": "fabric",
-   "label": "",
-   "state": "up"
-  },
-  {
-   "id": "li2",
-   "a": "ing",
-   "b": "tr2",
-   "kind": "internet",
-   "label": "",
-   "state": "up"
-  },
-  {
-   "id": "lf2",
-   "a": "fab",
-   "b": "h2",
-   "kind": "fabric",
-   "label": "",
-   "state": "up"
-  },
-  {
-   "id": "li3",
-   "a": "ing",
-   "b": "tr3",
-   "kind": "internet",
-   "label": "",
-   "state": "up"
-  },
-  {
-   "id": "lf3",
-   "a": "fab",
-   "b": "h3",
-   "kind": "fabric",
-   "label": "",
-   "state": "up"
-  },
-  {
-   "id": "lx",
-   "a": "fab",
-   "b": "fabric",
-   "kind": "fabric",
-   "label": "EVPLAN",
-   "state": "up"
-  },
-  {
-   "id": "lm1",
-   "a": "litellm",
-   "b": "groq",
-   "kind": "internet",
-   "label": "",
-   "state": "up"
-  },
-  {
-   "id": "lm2",
-   "a": "litellm",
-   "b": "gemini",
-   "kind": "internet",
-   "label": "",
-   "state": "up"
-  }
- ],
- "notes": [
-  {
    "id": "n1",
-   "x": 230,
-   "y": 650,
-   "text": "3 servers = etcd quorum:\nthe cluster survives the loss of 1 node",
-   "col": "#7fe08a",
-   "size": 13,
-   "bold": true
+   "title": "Node 1 · server (Network Edge, BYOI)",
+   "sub": "first server of the cluster",
+   "boxes": [
+    {
+     "id": "certmanager",
+     "title": "cert-manager (active)",
+     "sub": "asks Let's Encrypt, keeps the TLS certificate",
+     "about": "Obtains and renews the public certificate.",
+     "active": true
+    },
+    {
+     "id": "traefik",
+     "title": "Traefik :80 / :443",
+     "sub": "one pod per node, serves the certificate",
+     "about": "Ingress on every node: certificates and the browser login.",
+     "active": true
+    },
+    {
+     "id": "k3s",
+     "title": "k3s server + etcd member",
+     "sub": "",
+     "about": "Control plane and workloads. Three servers keep quorum with one node lost.",
+     "active": true
+    },
+    {
+     "id": "kubevip",
+     "title": "kube-vip (active)",
+     "sub": "holds the private API address",
+     "about": "Keeps one stable private address for the Kubernetes API.",
+     "active": true
+    }
+   ],
+   "stack": [
+    [
+     "AI Gateway",
+     "gateway",
+     [
+      "LiteLLM"
+     ]
+    ],
+    [
+     "Guardrails",
+     "guard",
+     [
+      "Presidio",
+      "LLM Guard"
+     ]
+    ],
+    [
+     "Observability",
+     "obs",
+     [
+      "Langfuse worker"
+     ]
+    ],
+    [
+     "Apps",
+     "app",
+     [
+      "Guardrail bench"
+     ]
+    ],
+    [
+     "Storage",
+     "store",
+     []
+    ]
+   ],
+   "volumes": [
+    "ClickHouse",
+    "RAG data",
+    "Bench data"
+   ]
   },
   {
    "id": "n2",
-   "x": 1130,
-   "y": 650,
-   "text": "data volumes on Longhorn,\ntwo copies",
-   "col": "#ffb020",
-   "size": 13
+   "title": "Node 2 · server (Network Edge, BYOI)",
+   "sub": "joins through the API address",
+   "boxes": [
+    {
+     "id": "certmanager",
+     "title": "cert-manager (standby)",
+     "sub": "takes over if the active node fails",
+     "about": "Obtains and renews the public certificate.",
+     "active": false
+    },
+    {
+     "id": "traefik",
+     "title": "Traefik :80 / :443",
+     "sub": "one pod per node, serves the certificate",
+     "about": "Ingress on every node: certificates and the browser login.",
+     "active": true
+    },
+    {
+     "id": "k3s",
+     "title": "k3s server + etcd member",
+     "sub": "",
+     "about": "Control plane and workloads. Three servers keep quorum with one node lost.",
+     "active": true
+    },
+    {
+     "id": "kubevip",
+     "title": "kube-vip (standby)",
+     "sub": "takes the API address if the active node fails",
+     "about": "Keeps one stable private address for the Kubernetes API.",
+     "active": false
+    }
+   ],
+   "stack": [
+    [
+     "AI Gateway",
+     "gateway",
+     [
+      "LiteLLM"
+     ]
+    ],
+    [
+     "Guardrails",
+     "guard",
+     [
+      "LLM Guard"
+     ]
+    ],
+    [
+     "Observability",
+     "obs",
+     [
+      "Langfuse web",
+      "Langfuse worker"
+     ]
+    ],
+    [
+     "Apps",
+     "app",
+     [
+      "RAG service"
+     ]
+    ],
+    [
+     "Storage",
+     "store",
+     [
+      "Redis",
+      "ClickHouse",
+      "SeaweedFS",
+      "Qdrant"
+     ]
+    ]
+   ],
+   "volumes": [
+    "PostgreSQL",
+    "Redis",
+    "SeaweedFS",
+    "Qdrant",
+    "Bench data"
+   ]
   },
   {
    "id": "n3",
-   "x": 1550,
-   "y": 760,
-   "text": "static view: replica counts as deployed,\nnot live status",
-   "col": "#9bb0bf",
-   "size": 12
+   "title": "Node 3 · server (Network Edge, BYOI)",
+   "sub": "joins through the API address",
+   "boxes": [
+    {
+     "id": "certmanager",
+     "title": "cert-manager (standby)",
+     "sub": "takes over if the active node fails",
+     "about": "Obtains and renews the public certificate.",
+     "active": false
+    },
+    {
+     "id": "traefik",
+     "title": "Traefik :80 / :443",
+     "sub": "one pod per node, serves the certificate",
+     "about": "Ingress on every node: certificates and the browser login.",
+     "active": true
+    },
+    {
+     "id": "k3s",
+     "title": "k3s server + etcd member",
+     "sub": "",
+     "about": "Control plane and workloads. Three servers keep quorum with one node lost.",
+     "active": true
+    },
+    {
+     "id": "kubevip",
+     "title": "kube-vip (standby)",
+     "sub": "takes the API address if the active node fails",
+     "about": "Keeps one stable private address for the Kubernetes API.",
+     "active": false
+    }
+   ],
+   "stack": [
+    [
+     "AI Gateway",
+     "gateway",
+     []
+    ],
+    [
+     "Guardrails",
+     "guard",
+     [
+      "Presidio",
+      "LLM Guard"
+     ]
+    ],
+    [
+     "Observability",
+     "obs",
+     [
+      "Langfuse web"
+     ]
+    ],
+    [
+     "Apps",
+     "app",
+     [
+      "Chat page"
+     ]
+    ],
+    [
+     "Storage",
+     "store",
+     [
+      "PostgreSQL"
+     ]
+    ]
+   ],
+   "volumes": [
+    "PostgreSQL",
+    "Redis",
+    "ClickHouse",
+    "SeaweedFS",
+    "Qdrant",
+    "RAG data"
+   ]
   }
- ]
+ ],
+ "fabric": {
+  "title": "Private Equinix Fabric Layer 2",
+  "lines": [
+   "etcd · Kubernetes API · pod network · volume replication: none of this is reachable from the internet",
+   "one stable API address (kube-vip), held by one server at a time"
+  ],
+  "about": "EVPLAN network between the three nodes."
+ },
+ "models": {
+  "title": "Model APIs, over Internet Access",
+  "pills": [
+   "Groq · Qwen",
+   "Google · Gemini Flash"
+  ],
+  "about": "Hosted models of the llm-pool, called by LiteLLM once the checks pass."
+ },
+ "about": {
+  "LiteLLM": "AI gateway: model pool, keys, budgets; access-control, RAG and policy-judge guardrails run inside it. 2 copies.",
+  "Presidio": "Masks personal data before and after the model. 2 copies.",
+  "LLM Guard": "Blocks prompt injections and redacts secrets; also checks files uploaded to the knowledge bases. 3 copies.",
+  "Langfuse web": "Traces of every request: web interface. 2 copies.",
+  "Langfuse worker": "Traces of every request: background processing. 2 copies.",
+  "Chat page": "This page. 1 copy, restarted on another node if its node fails.",
+  "RAG service": "Embeds documents and retrieves passages from the knowledge bases. 1 copy.",
+  "Guardrail bench": "Optional load test of the guardrail service. 1 copy.",
+  "PostgreSQL": "LiteLLM and Langfuse data. 1 copy of the service, 2 copies of its volume.",
+  "Redis": "Router state, opt-in response cache, Langfuse queues. 1 copy.",
+  "ClickHouse": "Langfuse analytics store. 1 copy of the service, 2 copies of its volume.",
+  "SeaweedFS": "S3 object store for traces and demo documents. 1 copy of the service, 2 copies of its volume.",
+  "Qdrant": "Vector database of the knowledge bases. 1 copy of the service, 2 copies of its volume.",
+  "RAG data": "Volume of the RAG service (embedding model and packages). 2 copies.",
+  "Bench data": "Volume of the guardrail bench (saved runs). 2 copies."
+ }
 }
