@@ -28,7 +28,6 @@ body{font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Tahoma,Verdana,Robo
 
 /* gradient bar */
 .bar{background:linear-gradient(110deg,#46006a 0%,#33207f 40%,#2335a0 70%,#1259d2 100%);color:#fff;flex-shrink:0;display:flex;align-items:center;flex-wrap:wrap;gap:.6rem;padding:.65rem 1.5rem}
-.bar h1{font-size:.95rem;font-weight:700}
 .ver{font-size:.68rem;opacity:.7;margin-left:.1rem}
 .pbtn{font-family:inherit;font-size:.76rem;font-weight:600;color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.32);border-radius:20px;padding:.36rem .95rem;cursor:pointer;white-space:nowrap}
 .pbtn:hover{background:rgba(255,255,255,.24)}
@@ -36,6 +35,7 @@ body{font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Tahoma,Verdana,Robo
 .seg{display:flex;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.2);border-radius:20px;padding:2px}
 .seg button{font-family:inherit;font-size:.76rem;font-weight:600;border:0;background:transparent;color:#fff;border-radius:18px;padding:.28rem .85rem;cursor:pointer}
 .seg button.active{background:#fff;color:var(--ink)}
+#pickers{display:contents}
 .bar label{font-size:.72rem;opacity:.85}
 .bar select,.bar input{font-family:inherit;font-size:.76rem;font-weight:600;border-radius:20px;border:1px solid rgba(255,255,255,.32);background:rgba(255,255,255,.14);color:#fff;padding:.34rem .7rem;max-width:210px}
 .bar select option{color:#1d1d1d}
@@ -237,6 +237,7 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
 <body>
 <header class="top">
   <img class="logo" src="equinix-logo.svg" alt="Equinix">
+  <a class="nav active" href="/chat/" aria-current="page">Distributed AI Hub Chat</a>
   <a class="nav" href="/ui/" target="_blank" rel="noopener">LiteLLM Dashboard</a>
   <a class="nav" id="nav-langfuse" href="http://localhost:3000" target="_blank" rel="noopener">Langfuse Dashboard</a>
   <span class="grow"></span>
@@ -244,17 +245,16 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
   <span class="who" id="who" hidden>Signed in as <b id="user-name"></b></span>
 </header>
 <div class="bar">
-  <h1>Distributed AI Hub Chat</h1><span class="ver">v2.0</span>
-  <span class="grow"></span>
   <button class="pbtn solid" id="new-chat" type="button">✦ New chat</button>
+  <span id="pickers"></span>
   <label for="model">Model</label><select id="model"><option value="llm-pool">llm-pool (Groq + Gemini)</option></select>
   <div class="seg" title="RAG adds passages from the knowledge base to your request">
     <button type="button" id="rag-off" class="active">Standard</button><button type="button" id="rag-on">RAG</button>
   </div>
+  <span class="grow"></span>
   <input id="key" type="password" placeholder="LiteLLM key (sk-...)" autocomplete="off" hidden>
   <button class="pbtn" id="mykey" type="button">Use my own key</button>
   <button class="pbtn" id="export" type="button">Export</button>
-  <a class="pbtn" href="classic.html" style="text-decoration:none">Classic page</a>
 </div>
 <div class="targets" id="targets" aria-label="Test target"></div>
 <nav class="tabs">
@@ -1315,11 +1315,15 @@ const TARGETS = [
   { key: 'obs',     label: 'Observability', options: [['langfuse', 'Langfuse', true], ['grafana', 'Grafana + InfluxDB']] },
 ];
 const target = Object.fromEntries(TARGETS.map(t => [t.key, t.options.find(o => o[2])[0]]));
-function drawTargets() {
-  const box = document.getElementById('targets');
-  box.innerHTML = TARGETS.map(t => `<div class="tgt"><span>${t.label}</span><div class="tseg">` + t.options.map(([id, name, ready]) =>
-    `<button type="button" data-key="${t.key}" data-id="${id}"${ready ? '' : ' disabled title="Not available yet"'} class="${target[t.key] === id ? 'active' : ''}">${name}</button>`).join('') + '</div></div>').join('');
-  box.querySelectorAll('button:not(:disabled)').forEach(b => { b.onclick = () => { target[b.dataset.key] = b.dataset.id; drawTargets(); if (!document.getElementById('tab-studio').hidden) showStudio(); }; });
+function drawTargets() {              // regional hub: buttons in the strip; gateway, guardrails, observability: lists left of Model
+  const [region, ...lists] = TARGETS, box = document.getElementById('targets');
+  box.innerHTML = `<div class="tgt"><span>${region.label}</span><div class="tseg">` + region.options.map(([id, name, ready]) =>
+    `<button type="button" data-id="${id}"${ready ? '' : ' disabled title="Not available yet"'} class="${target.region === id ? 'active' : ''}">${name}</button>`).join('') + '</div></div>';
+  box.querySelectorAll('button:not(:disabled)').forEach(b => { b.onclick = () => { target.region = b.dataset.id; drawTargets(); if (!document.getElementById('tab-studio').hidden) showStudio(); }; });
+  document.getElementById('pickers').innerHTML = lists.map(t => `<label for="pick-${t.key}">${t.label}</label><select id="pick-${t.key}" data-key="${t.key}">` +
+    t.options.filter(o => o[2]).map(([id, name]) => `<option value="${id}"${target[t.key] === id ? ' selected' : ''}>${name}</option>`).join('') +
+    '<optgroup label="Not available yet">' + t.options.filter(o => !o[2]).map(([id, name]) => `<option value="${id}" disabled>${name}</option>`).join('') + '</optgroup></select>').join('');
+  document.querySelectorAll('#pickers select').forEach(e => { e.onchange = () => { target[e.dataset.key] = e.value; }; });
 }
 function showStudio() {
   const f = document.getElementById('studio'), src = f.dataset.src + '?hub=' + target.region;
