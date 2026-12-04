@@ -4,3 +4,4 @@ ENV DEMO_KEY="" FQDN="" NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 COPY default.conf.template /etc/nginx/templates/default.conf.template
 COPY index.html classic.html equinix-logo.svg /usr/share/nginx/html/chat/
 COPY scenarios /usr/share/nginx/html/chat/scenarios
+COPY studio /usr/share/nginx/html/chat/studio

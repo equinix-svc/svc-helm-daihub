@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design Studio - hub view</title>
+<!-- View-only copy of the Design Studio architecture designer: pan, zoom and inspect the diagram in hubs/<id>.json. -->
+<style>
+  :root {
+    --bg: #04070b; --panel: rgba(8, 15, 22, .82); --line: #16303f; --text: #c8d8e2; --dim: #6f8797;
+    --ice: #7fd6ff; --mint: #4dffb4; --amber: #ffb020; --alarm: #ff3050; --sec: #b28cff;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+    --head: "Bahnschrift", "DIN Alternate", "Arial Narrow", "Helvetica Neue", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--mono); font-size: 12px; overflow: hidden; }
+  #svg { background: #04070b; position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; }
+  #svg.panning { cursor: grabbing; }
+  #svg text { font-family: var(--mono); pointer-events: none; }
+  .hud { position: fixed; pointer-events: none; }
+  .panel { pointer-events: auto; background: var(--panel); border: 1px solid var(--line); backdrop-filter: blur(6px); padding: 12px 14px; }
+  .panel h3 { margin: 0 0 8px; font: 600 10px var(--mono); letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
+  #brand { top: 16px; left: 18px; pointer-events: none; }
+  #brand .name { font: 700 22px var(--head); letter-spacing: .22em; color: #eaf6ff; }
+  #brand .sub { color: var(--ice); letter-spacing: .12em; margin-top: 2px; pointer-events: auto; cursor: text; display: inline-block; }
+  #status { display: inline-block; margin-top: 10px; padding: 3px 10px; border: 1px solid currentColor; font: 700 11px var(--mono); letter-spacing: .2em; color: var(--mint); }
+  #status { background: transparent; cursor: pointer; pointer-events: auto; }
+  #status:hover { background: rgba(255,255,255,.06); }
+  #status.dirty { color: var(--amber); } #status.bad { color: var(--alarm); } #status:disabled { cursor: progress; opacity: .8; }
+  #tPanels, #tTheme { pointer-events: auto; margin-left: 8px; padding: 3px 10px; background: transparent; border: 1px solid var(--line); color: var(--dim); font: 700 11px var(--mono); letter-spacing: .14em; cursor: pointer; }
+  #tPanels:hover, #tTheme:hover { border-color: var(--ice); color: #fff; }
+
+  #left { top: 112px; left: 18px; width: 300px; max-height: calc(100% - 130px); overflow: auto; scrollbar-width: thin; }
+  .pal { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  details.sec { margin-bottom: 8px; }
+  details.sec > summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; padding: 5px 2px 6px; margin-bottom: 4px; border-bottom: 1px solid var(--line); font: 700 10px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--text); user-select: none; }
+  details.sec > summary::-webkit-details-marker { display: none; }
+  details.sec > summary::before { content: "\25BE"; color: var(--dim); margin-right: 8px; font-size: 11px; }
+  details.sec:not([open]) > summary::before { content: "\25B8"; }
+  details.sec > summary i { margin-left: auto; font-style: normal; color: var(--dim); font-weight: 600; }
+  details.sec > summary:hover { color: #fff; }
+  .pal button { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: transparent; border: 1px solid var(--line); border-left-width: 3px; color: var(--text); font: 600 10px var(--mono); letter-spacing: .04em; cursor: pointer; text-align: left; }
+  .pal button:hover { border-color: var(--ice); background: rgba(127,214,255,.06); }
+  .pal svg { width: 20px; height: 20px; flex: none; }
+  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  button.b { padding: 9px 6px; background: transparent; border: 1px solid var(--line); color: var(--text); font: 700 11px var(--mono); letter-spacing: .12em; cursor: pointer; text-transform: uppercase; }
+  button.b:hover:not(:disabled) { border-color: var(--ice); color: #fff; }
+  button.go { background: var(--ice); color: #04121c; border-color: var(--ice); } button.go:hover:not(:disabled) { background: #a6e5ff; color: #04121c; }
+  button.danger { border-color: var(--alarm); color: var(--alarm); } button.danger:hover { background: var(--alarm); color: #fff; }
+  .toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; margin-top: 10px; }
+  .toggle i { width: 34px; height: 16px; border: 1px solid var(--line); position: relative; flex: none; }
+  .toggle i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; background: var(--dim); transition: all .15s; }
+  .toggle.on i { border-color: var(--mint); } .toggle.on i::after { left: 20px; background: var(--mint); }
+  .keys { color: var(--dim); font-size: 10px; margin-top: 10px; line-height: 1.7; }
+  kbd { border: 1px solid var(--line); padding: 0 4px; color: var(--text); font: 10px var(--mono); }
+  .legend div { display: flex; align-items: center; gap: 10px; padding: 3px 0; color: var(--dim); font-size: 10px; }
+  .legend svg { width: 34px; height: 8px; flex: none; }
+
+  #right { top: 16px; right: 18px; display: flex; flex-direction: column; gap: 10px; max-height: calc(100% - 32px); }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .kpi small { display: block; color: var(--dim); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; }
+  .kpi b { font: 700 22px var(--head); color: #eaf6ff; } .kpi.hot b { color: var(--alarm); }
+  #insp { overflow-y: auto; scrollbar-width: thin; }
+  .f { display: grid; gap: 4px; margin-bottom: 10px; }
+  .f label { font-size: 10px; letter-spacing: .1em; color: var(--dim); text-transform: uppercase; }
+  .f input, .f select, .f textarea { width: 100%; background: rgba(4,18,28,.8); border: 1px solid var(--line); color: #eaf6ff; padding: 7px 8px; font: 12px var(--mono); outline: none; resize: vertical; }
+  .f input:focus, .f select:focus, .f textarea:focus { border-color: var(--ice); }
+  .f input[type=color] { padding: 2px; height: 30px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .empty { color: var(--dim); line-height: 1.6; }
+
+  #zoomtag { margin-left: 10px; color: var(--dim); font-size: 10px; letter-spacing: .12em; }
+  body.nopanels #left, body.nopanels #right { display: none; }
+
+  #sizer { position: absolute; left: -9px; top: 0; bottom: 0; width: 12px; cursor: ew-resize; pointer-events: auto; z-index: 5; }
+  #sizer::after { content: ""; position: absolute; left: 5px; top: 50%; width: 3px; height: 46px; margin-top: -23px; background: var(--line); transition: background .15s; }
+  #sizer:hover::after, body.sizing #sizer::after { background: var(--ice); }
+  body.sizing { cursor: ew-resize; user-select: none; }
+  #vsizer { flex: 0 0 10px; margin: -4px 0; position: relative; cursor: ns-resize; pointer-events: auto; z-index: 5; }
+  #vsizer::after { content: ""; position: absolute; top: 3px; left: 50%; height: 3px; width: 46px; margin-left: -23px; background: var(--line); transition: background .15s; }
+  #vsizer:hover::after, body.vsizing #vsizer::after { background: var(--ice); }
+  body.vsizing { cursor: ns-resize; user-select: none; }
+  #right { width: var(--rw, 340px); }
+  #insp { flex: 0 1 auto; max-height: 40%; }
+  #chatp { flex: 1 1 260px; min-height: 220px; display: flex; flex-direction: column; padding: 10px 12px; overflow: hidden; }
+  .tabs { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .tabs button { background: transparent; border: 1px solid var(--line); color: var(--dim); font: 700 10px var(--mono); letter-spacing: .12em; text-transform: uppercase; padding: 5px 10px; cursor: pointer; }
+  .tabs button:hover:not(.sel) { border-color: var(--ice); color: var(--text); }
+  .tabs button.sel { color: #eaf6ff; border-color: var(--ice); background: rgba(127,214,255,.08); }
+  .tabs .ttl { font: 700 10px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: #eaf6ff; }
+  .tabs .sp { flex: 1; } .tabs .mini { padding: 4px 8px; font-size: 9px; }
+  #msgs { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; margin-bottom: 8px; }
+  #msgs:empty::before { content: "Ask about the diagram, or tell the assistant what to change: \"add a Redis cache next to Storage and link it to the bus\". Every change is one Ctrl+Z."; color: var(--dim); display: block; line-height: 1.6; }
+  .m { padding: 6px 10px; margin: 0 0 6px; border-left: 3px solid var(--line); line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+  .m.user { border-left-color: var(--ice); color: #eaf6ff; background: rgba(127,214,255,.06); }
+  .m.ai { border-left-color: var(--mint); }
+  .m.err { border-left-color: var(--alarm); color: var(--alarm); }
+  .m.wait { border-left-color: var(--amber); color: var(--amber); }
+  .m .chip { display: inline-block; margin: 4px 6px 0 0; padding: 1px 8px; border: 1px solid var(--mint); color: var(--mint); font-size: 10px; letter-spacing: .08em; }
+  .m .chip.warn { border-color: var(--amber); color: var(--amber); } .m .chip.bad { border-color: var(--alarm); color: var(--alarm); }
+  .m button { margin-top: 4px; background: transparent; border: 1px solid var(--line); color: var(--text); font: 600 10px var(--mono); padding: 1px 8px; cursor: pointer; }
+  .m button:hover:not(:disabled) { border-color: var(--ice); color: #fff; } .m button:disabled { opacity: .4; cursor: default; }
+  #chatrow { display: flex; gap: 8px; align-items: flex-end; }
+  #chatin { flex: 1; min-width: 0; resize: none; max-height: 140px; background: rgba(4,18,28,.8); border: 1px solid var(--line); color: #eaf6ff; padding: 9px 10px; font: 12px/1.4 var(--mono); outline: none; }
+  #chatin:focus { border-color: var(--ice); }
+  #chatrow button.b { padding: 9px 12px; }
+
+  /* light theme: the HUD gets its own palette, the drawing is inverted (dark to light, hues kept) */
+  body.light { --bg: #f1f5f8; --panel: rgba(255,255,255,.88); --line: #c3d2dc; --text: #1c2b36; --dim: #55707f; --ice: #0a7bb5; --mint: #08915c; --amber: #b86e00; --alarm: #d4183a; --sec: #7a4fd6; }
+  body.light #svg { filter: invert(1) hue-rotate(180deg); }
+  body.light #brand .name, body.light .kpi b { color: #0c1a24; }
+  body.light .f input, body.light .f select, body.light .f textarea { background: #fff; color: #0c1a24; }
+  body.light button.go { color: #fff; } body.light button.go:hover:not(:disabled) { background: #0b8ed0; color: #fff; }
+  body.light button.b:hover:not(:disabled), body.light #tPanels:hover, body.light #tTheme:hover { color: #0c1a24; }
+  body.light kbd { background: #fff; }
+  body.light #chatin { background: #fff; color: #0c1a24; } body.light .m.user { color: #0c1a24; }
+
+  .hud .f .v { font: 12px/1.45 var(--mono); }
+  #right { width: 270px; } #svg { cursor: grab; } #svg.panning { cursor: grabbing; }
+  #brand button, #brand .toggle { margin-right: 6px; }
+  #brand .name { font-size: 17px; }
+  #brand button { background: var(--panel); border: 1px solid var(--line); color: var(--text); font: 600 11px var(--mono); letter-spacing: .1em; padding: 5px 11px; cursor: pointer; }
+  #brand button.on { border-color: var(--ice); color: var(--ice); }
+</style>
+</head>
+<body>
+<svg id="svg"></svg>
+<div class="hud" id="brand">
+  <div class="name">DESIGN STUDIO</div>
+  <div class="sub" id="title">LOADING…</div><br>
+  <button id="tFit">FIT</button><button id="tFlow">TRAFFIC</button><button id="tTheme">DARK</button><span id="zoomtag"></span>
+</div>
+<div class="hud" id="right">
+  <div class="panel kpis">
+    <div class="kpi"><small>Components</small><b id="kN">0</b></div>
+    <div class="kpi"><small>Links</small><b id="kL">0</b></div>
+    <div class="kpi" id="kDW"><small>Faults</small><b id="kD">0</b></div>
+  </div>
+  <div class="panel" id="insp"><h3>Inspector</h3><div id="inspBody" class="empty"></div></div>
+</div>
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const NS = 'http://www.w3.org/2000/svg';
+const mk = (tag, at, parent) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (parent) parent.appendChild(e); return e; };
+const txt = (parent, s, x, y, at) => { const t = mk('text', Object.assign({ x, y }, at || {}), parent); t.textContent = s; return t; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const RED = '#ff3050', AMBER = '#ffb020', GREY = '#6f8797';
+
+// ───────────────────────────── the vocabulary
+const ICON = {
+  folder: 'M-11 -7H-3L0 -4H11V8H-11Z',
+  cloud: 'M-9 7A5 5 0 0 1-9 -3A7 7 0 0 1 4 -5A5 5 0 0 1 6 7Z',
+  server: 'M-10 -11H10V-3H-10ZM-10 3H10V11H-10ZM-6 -7H-4M-6 7H-4',
+  globe: 'M-10 0H10M0 -10A4 10 0 0 1 0 10A4 10 0 0 1 0 -10M-10 0A10 10 0 0 1 10 0A10 10 0 0 1 -10 0',
+  people: 'M-5 -9A3.6 3.6 0 1 1 -5 -1.8A3.6 3.6 0 1 1 -5 -9ZM-12 10C-12 3 -9 0 -5 0C-1 0 2 3 2 10ZM6 -6A3 3 0 1 1 6 0A3 3 0 1 1 6 -6ZM5 3C9 3 12 5 12 10H6',
+  router: 'M-10 0H10M0 -10V10M-10 0L-6 -3M-10 0L-6 3M10 0L6 -3M10 0L6 3M0 -10L-3 -6M0 -10L3 -6M0 10L-3 6M0 10L3 6',
+  port: 'M-8 -6H8V4H-8ZM-5 4V9M0 4V9M5 4V9',
+  shield: 'M0 -11L9 -7V1C9 6 5 9 0 11C-5 9 -9 6 -9 1V-7Z',
+  guard: 'M0 -11L9 -7V1C9 6 5 9 0 11C-5 9 -9 6 -9 1V-7ZM-4 0L-1 3L4 -3',
+  db: 'M-8 -6A8 3 0 0 1 8 -6A8 3 0 0 1 -8 -6V6A8 3 0 0 0 8 6V-6',
+  building: 'M-9 10V-8H3V10M3 -2H9V10M-9 10H9M-5 -4H-1M-5 1H-1',
+  vnf: 'M-10 -8H10V8H-10ZM-10 -2H10M-6 3H-2',
+  lb: 'M0 -10V9M-9 -6H9M-9 -6L-12 2H-6ZM9 -6L6 2H12ZM-5 10H5',
+  app: 'M-10 -8H10V8H-10ZM-10 -3H10M-7 -5.6H-6M-4 -5.6H-3',
+  gw: 'M-3 0A3 3 0 1 1 3 0A3 3 0 1 1 -3 0M0 -3V-10M3 0H10M-3 0H-10M0 3V10',
+  eye: 'M-11 0C-6 -7 6 -7 11 0C6 7 -6 7 -11 0ZM-3 0A3 3 0 1 1 3 0A3 3 0 1 1 -3 0',
+  mesh: 'M0 -10L9 -5V5L0 10L-9 5V-5ZM0 -10V10M-9 -5L9 5M9 -5L-9 5',
+  swap: 'M-9 -3H8L4 -7M9 3H-8L-4 7',
+  route: 'M-9 -6H-2L2 6H9M6 3L9 6L6 9',
+  wheel: 'M0 -4A4 4 0 1 0 0 -3.9M0 -4V-10M3.5 -2L8.7 -5M3.5 2L8.7 5M0 4V10M-3.5 2L-8.7 5M-3.5 -2L-8.7 -5',
+  term: 'M-10 -8H10V8H-10ZM-6 -3L-2 0L-6 3M0 4H6',
+  pkg: 'M0 -10L9 -5V5L0 10L-9 5V-5ZM-9 -5L0 0L9 -5M0 0V10',
+  bolt: 'M3 -11L-6 1H0L-3 11L6 -2H0Z',
+  key: 'M-6 -4A4.5 4.5 0 1 0 -6 -3.9M-2 0H10M6 0V5M10 0V4',
+  lock: 'M-7 -1H7V9H-7ZM-4 -1V-5A4 4 0 0 1 4 -5V-1M0 3V6',
+  search: 'M-3 -4A6 6 0 1 0 -3 -3.9M2 1L10 9',
+  bucket: 'M-9 -6H9L7 9H-7ZM-9 -6A9 3 0 0 1 9 -6M-6 -1H6',
+  layers: 'M0 -9L10 -3L0 3L-10 -3ZM-10 2L0 8L10 2',
+  chip: 'M-6 -6H6V6H-6ZM-3 -3H3V3H-3ZM-9 -3H-6M-9 3H-6M6 -3H9M6 3H9M-3 -9V-6M3 -9V-6M-3 6V9M3 6V9',
+  wave: 'M-11 0H-6L-3 -8L2 8L5 0H11',
+  chart: 'M-9 9V-9M-9 9H10M-5 3L-1 -2L3 1L8 -6',
+  vec: 'M-8 -4L0 -8L8 -4V4L0 8L-8 4ZM0 -3A1.5 1.5 0 1 0 0 -2.9M-4 3A1.5 1.5 0 1 0 -4 3.1M4 3A1.5 1.5 0 1 0 4 3.1',
+};
+// shape: 'hex' = compact hexagon tile with a label, 'bare' = big icon with a label, none = wide card
+const TYPES = {
+  lb:       { name: 'Load Balancer',  label: 'Load\nBalancer',   col: '#7fd6ff', icon: 'lb',    shape: 'hex' },
+  app:      { name: 'AI Application', label: 'AI\nApplication',  col: '#7fd6ff', icon: 'app',   shape: 'hex' },
+  guard:    { name: 'AI Guardrail',   label: 'AI\nGuardrail',    col: '#ff6a3d', icon: 'guard', shape: 'hex' },
+  gw:       { name: 'AI Gateway',     label: 'AI\nGateway',      col: '#b28cff', icon: 'gw',    shape: 'hex' },
+  obs:      { name: 'Observability',  label: 'Observability',    col: '#4fd8c8', icon: 'eye',   shape: 'hex' },
+  store:    { name: 'Storage / Cache',label: 'Storage &\nCaching', col: '#ffc36b', icon: 'db',  shape: 'hex' },
+  fabric:   { name: 'Equinix Fabric', label: 'Equinix\nFabric',  col: '#ff5c6c', icon: 'mesh',  shape: 'hex', lp: 'bottom' },
+  access:   { name: 'Internet Access',label: 'Internet\nAccess', col: '#ff5c6c', icon: 'swap',  shape: 'hex', lp: 'bottom' },
+  model:    { name: 'Model backend', label: 'Model',          col: '#ffb020', icon: 'cloud', shape: 'hex' },
+  cloudusers: { name: 'Users',  label: 'Users\nInference\nHTTPS', col: '#9bb0bf', icon: 'cloud', shape: 'bare' },
+  llm:      { name: 'LLM provider',   sub: 'model endpoint',     col: '#ffb020', icon: 'cloud' },
+  dc:       { name: 'Data Center',    sub: 'colocation',         col: '#7fe08a', icon: 'server' },
+  port:     { name: 'Fabric Port',    sub: '10 Gbps',            col: '#7fd6ff', icon: 'port' },
+  router:   { name: 'Cloud Router',   sub: 'Fabric Cloud Router',col: '#4fd8c8', icon: 'router' },
+  vnf:      { name: 'Network Edge',   sub: 'virtual device',     col: '#b28cff', icon: 'vnf' },
+  fw:       { name: 'Firewall',       sub: 'security',           col: '#ff6a3d', icon: 'shield' },
+  cloud:    { name: 'Cloud Provider', sub: 'region',             col: '#ffb020', icon: 'cloud' },
+  site:     { name: 'Branch / Site',  sub: 'office',             col: '#ffc36b', icon: 'building' },
+  users:    { name: 'Users',          sub: 'workforce',          col: '#8ab4f8', icon: 'people' },
+  db:       { name: 'Storage / DB',   sub: 'data',               col: '#e9f1f7', icon: 'db' },
+  internet: { name: 'Internet',       sub: 'public',             col: '#ff2a8a', icon: 'globe' },
+};
+Object.assign(TYPES, {
+  nginx:     { name: 'nginx + certbot', label: 'nginx\n+ certbot',      col: '#7fd6ff', icon: 'lb',     shape: 'hex' },
+  demo:      { name: 'Demo chat page',  label: 'Demo chat\npage',       col: '#7fd6ff', icon: 'app',    shape: 'hex' },
+  litellm:   { name: 'LiteLLM',         label: 'LiteLLM\n:4000',        col: '#b28cff', icon: 'bolt',   shape: 'hex' },
+  portkey:   { name: 'Portkey',         label: 'Portkey\n:8787',        col: '#d98cff', icon: 'key',    shape: 'hex' },
+  presidio:  { name: 'Presidio (PII)',  label: 'Presidio\nPII masking', col: '#ff6a3d', icon: 'guard',  shape: 'hex' },
+  llmguard:  { name: 'LLM Guard',       label: 'LLM Guard\ninjection',  col: '#ff8a4d', icon: 'shield', shape: 'hex' },
+  acl:       { name: 'Access control',  label: 'Access\ncontrol',       col: '#ff5c6c', icon: 'lock',   shape: 'hex' },
+  rag:       { name: 'RAG adapter',     label: 'rag-adapter\ntop-3 chunks', col: '#7fe08a', icon: 'search', shape: 'hex' },
+  qdrant:    { name: 'Qdrant (vectors)',label: 'Qdrant\nvector DB',     col: '#ff5c8a', icon: 'vec',    shape: 'hex' },
+  minio:     { name: 'MinIO (S3)',      label: 'MinIO\nrag-docs',       col: '#ffc36b', icon: 'bucket', shape: 'hex' },
+  postgres:  { name: 'Postgres (DB)',   label: 'Postgres\nDB',          col: '#8ab4f8', icon: 'db',     shape: 'hex' },
+  redis:     { name: 'Redis (cache)',   label: 'Redis\ncache',          col: '#ff6a6a', icon: 'layers', shape: 'hex' },
+  ollama:    { name: 'Ollama (local)',  label: 'Ollama\nllama3.2',      col: '#e9f1f7', icon: 'chip',   shape: 'hex' },
+  groq:      { name: 'Groq API',        label: 'Groq\nQwen',            col: '#ffa15c', icon: 'cloud',  shape: 'hex' },
+  gemini:    { name: 'Gemini API',      label: 'Gemini\nFlash',         col: '#8ab4f8', icon: 'cloud',  shape: 'hex' },
+  logwh:     { name: 'Log-webhook adapter', label: 'log-webhook\nadapter', col: '#4fd8c8', icon: 'app', shape: 'hex' },
+  telegraf:  { name: 'Telegraf (OTLP)', label: 'Telegraf\nOTLP',        col: '#4fd8c8', icon: 'wave',   shape: 'hex' },
+  influx:    { name: 'InfluxDB',        label: 'InfluxDB\nai-gateway',  col: '#5fd0e0', icon: 'db',     shape: 'hex' },
+  grafana:   { name: 'Grafana',         label: 'Grafana\ndashboards',   col: '#ff9830', icon: 'chart',  shape: 'hex' },
+  geoip:     { name: 'GeoIP enricher',  label: 'geoip\nenricher',       col: '#4fd8c8', icon: 'globe',  shape: 'hex' },
+  ne:        { name: 'Network Edge host',  label: 'Host OS\nDebian 12',      col: '#7fd6ff', icon: 'vnf',    shape: 'hex' },
+  k3s:       { name: 'k3s server (etcd)',  label: 'k3s server\netcd + API',  col: '#7fe08a', icon: 'wheel',  shape: 'hex' },
+  traefik:   { name: 'Traefik ingress',    label: 'Traefik\n80 / 443',       col: '#7fd6ff', icon: 'route',  shape: 'hex' },
+  helm:      { name: 'k3s Helm controller',label: 'Helm\ncontroller',        col: '#4fd8c8', icon: 'pkg',    shape: 'hex' },
+  pv:        { name: 'local-path storage', label: 'local-path\nstorage',     col: '#e9f1f7', icon: 'db',     shape: 'hex' },
+  day0:      { name: 'Day 0 (cloud-init)', label: 'Day 0\ncloud-init',       col: '#b28cff', icon: 'term',   shape: 'hex' },
+  repo:      { name: 'Git repo',           label: 'svc-helm-chart\nrepo',    col: '#ffc36b', icon: 'folder', shape: 'hex' },
+  image:     { name: 'VM image (QCOW2)',   label: 'k3s-node\n.qcow2',        col: '#8ab4f8', icon: 'layers', shape: 'hex' },
+  watchtower:{ name: 'Watchtower',      label: 'Watchtower\nkill switch', col: '#ff2a8a', icon: 'eye',  shape: 'hex' },
+});
+// the generic building blocks stay available (old diagrams, DAI HUB sample) but are not offered in the palette
+['lb', 'app', 'guard', 'gw', 'obs', 'store', 'fabric', 'access', 'model', 'llm', 'dc', 'port', 'router', 'vnf', 'fw', 'cloud', 'site', 'users', 'db', 'internet'].forEach(k => { TYPES[k].hidden = true; });
+const SECTIONS = [
+  ['Clients & Apps',   ['cloudusers']],
+  ['AI Gateway',       ['nginx', 'litellm', 'portkey']],
+  ['AI Guardrail',     ['presidio', 'llmguard']],
+  ['AI Observability', ['telegraf', 'influx', 'grafana']],
+  ['Storage & Cache',  ['qdrant', 'minio', 'postgres', 'redis']],
+  ['Model Backends',   ['ollama', 'groq', 'gemini']],
+  ['Host & K3s',       ['ne', 'k3s', 'traefik', 'helm', 'pv', 'day0', 'repo', 'image']],
+];
+// the owner's own (custom-built) components: still drawn in existing diagrams, but not offered in the palette
+['demo', 'acl', 'rag', 'logwh', 'geoip', 'watchtower'].forEach(k => { TYPES[k].hidden = true; });
+SECTIONS.forEach(([name, ids]) => ids.forEach(k => { TYPES[k].sec = name; }));
+const KINDS = {
+  fabric:   { name: 'Fabric virtual connection', col: '#7fd6ff', dash: '' },
+  private:  { name: 'Private / dedicated',       col: '#4dffb4', dash: '' },
+  internet: { name: 'Internet (HTTPS)',          col: '#ff2a8a', dash: '2 7' },
+  ipsec:    { name: 'IPsec / VPN tunnel',        col: '#b28cff', dash: '6 5' },
+  backup:   { name: 'Backup / planned',          col: '#9bb0bf', dash: '8 6' },
+};
+const STATES = ['up', 'degraded', 'down', 'planned'];
+const STATE_COL = { up: null, degraded: AMBER, down: RED, planned: GREY };
+const NW = 190, NH = 58, CW = 96, CH = 96, HEX = 30, GRID = 20;
+
+// ───────────────────────────── the model: zones, buses, nodes, links, notes
+let M = { title: 'ARCHITECTURE BLUEPRINT', zones: [], buses: [], nodes: [], links: [], notes: [] };
+let uid = 1; const nid = p => p + (uid++);
+let sel = null;
+const OPT = { flow: false, elbow: true, snap: true, grid: false, panels: true };
+const V = { x: 0, y: 0, k: 1 };
+const svg = $('svg');
+const defs = mk('defs', {}, svg);
+const gridPat = mk('pattern', { id: 'grid', width: GRID, height: GRID, patternUnits: 'userSpaceOnUse' }, defs);
+mk('circle', { cx: 1, cy: 1, r: 1, fill: '#1c3a4b' }, gridPat);
+const gridRect = mk('rect', { x: -20000, y: -20000, width: 40000, height: 40000, fill: 'url(#grid)', 'pointer-events': 'none' }, null);
+const world = mk('g', {}, svg); world.appendChild(gridRect);
+const zoneG = mk('g', {}, world), linkG = mk('g', {}, world), partG = mk('g', {}, world), nodeG = mk('g', {}, world), noteG = mk('g', {}, world), uiG = mk('g', {}, world);
+const toWorld = (cx, cy) => [(cx - V.x) / V.k, (cy - V.y) / V.k];
+const snap = v => OPT.snap ? Math.round(v / (GRID / 2)) * (GRID / 2) : v;
+function applyView() {
+  world.setAttribute('transform', `translate(${V.x} ${V.y}) scale(${V.k})`);
+  $('zoomtag').textContent = `ZOOM ${Math.round(V.k * 100)}%`; gridRect.style.display = OPT.grid ? '' : 'none';
+}
+
+// ───────────────────────────── geometry: tiles, buses and the routes between them
+const nodeById = id => M.nodes.find(n => n.id === id);
+const busById = id => M.buses.find(b => b.id === id);
+const nameOf = id => { const n = nodeById(id) || busById(id); return n ? String(n.name).replace(/\n/g, ' ') : '?'; };
+function geom(n) {
+  const T = TYPES[n.type] || TYPES.dc;
+  if (!T.shape) return { w: NW, h: NH, cx: n.x + NW / 2, cy: n.y + NH / 2, hw: NW / 2, hh: NH / 2, lcx: NW / 2, lcy: NH / 2 };
+  const top = n.lp ? n.lp !== 'bottom' : T.lp !== 'bottom', r = T.shape === 'bare' ? 34 : HEX, lcy = top ? 68 : 28;
+  return { w: CW, h: CH, cx: n.x + CW / 2, cy: n.y + lcy, hw: r, hh: r, lcx: CW / 2, lcy, r, top };
+}
+const side = (g, dx, dy, h) => h ? [g.cx + (dx >= 0 ? g.hw : -g.hw), g.cy] : [g.cx, g.cy + (dy >= 0 ? g.hh : -g.hh)];
+function busTarget(b, g) { return b.dir === 'v' ? [b.x, clamp(g.cy, b.y, b.y + b.len)] : [clamp(g.cx, b.x, b.x + b.len), b.y]; }
+function build(p1, p2, h) {
+  if (!OPT.elbow) { if (h) { const xm = (p1[0] + p2[0]) / 2; return `M${p1[0]} ${p1[1]}C${xm} ${p1[1]} ${xm} ${p2[1]} ${p2[0]} ${p2[1]}`; } const ym = (p1[1] + p2[1]) / 2; return `M${p1[0]} ${p1[1]}C${p1[0]} ${ym} ${p2[0]} ${ym} ${p2[0]} ${p2[1]}`; }
+  if (h) { const xm = (p1[0] + p2[0]) / 2; return `M${p1[0]} ${p1[1]}H${xm}V${p2[1]}H${p2[0]}`; }
+  const ym = (p1[1] + p2[1]) / 2; return `M${p1[0]} ${p1[1]}V${ym}H${p2[0]}V${p2[1]}`;
+}
+function route(l) {
+  const an = nodeById(l.a), bn = nodeById(l.b), ab = busById(l.a), bb = busById(l.b);
+  if (an && bn) {
+    const A = geom(an), B = geom(bn), dx = B.cx - A.cx, dy = B.cy - A.cy, h = Math.abs(dx) * .6 >= Math.abs(dy);
+    return build(side(A, dx, dy, h), side(B, -dx, -dy, h), h);
+  }
+  const n = an || bn, bus = ab || bb; if (!n || !bus) return null;
+  const G = geom(n), T = busTarget(bus, G), dx = T[0] - G.cx, dy = T[1] - G.cy, h = Math.abs(dx) * .6 >= Math.abs(dy), P = side(G, dx, dy, h);
+  return an ? build(P, T, h) : build(T, P, h);
+}
+
+// ───────────────────────────── drawing
+const LK = {};
+function pills(g, tags, x, y) {
+  String(tags || '').split(',').map(s => s.trim()).filter(Boolean).forEach(s => {
+    const [t, c] = s.split(':'), col = /^#[0-9a-f]{3,8}$/i.test((c || '').trim()) ? c.trim() : '#9bb0bf', w = t.length * 7 + 16;
+    mk('rect', { x, y: y - 11, width: w, height: 22, rx: 4, fill: col, 'fill-opacity': .14, stroke: col, 'stroke-opacity': .9 }, g);
+    txt(g, t, x + w / 2, y + 4, { 'text-anchor': 'middle', fill: col, 'font-size': 11, 'font-weight': 700 }); x += w + 6;
+  });
+}
+function hexPts(cx, cy, r) { return [0, 1, 2, 3, 4, 5].map(i => { const a = (-90 + 60 * i) * Math.PI / 180; return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`; }).join(' '); }
+
+function render() {
+  [zoneG, linkG, nodeG, noteG, uiG, partG].forEach(g => g.textContent = ''); Object.keys(LK).forEach(k => delete LK[k]);
+  const isSel = (k, id) => sel && sel.k === k && sel.id === id;
+
+  M.zones.forEach(z => {
+    const on = isSel('zone', z.id), g = mk('g', {}, zoneG);
+    mk('rect', { x: z.x, y: z.y, width: z.w, height: z.h, rx: 12, fill: z.col, 'fill-opacity': z.fill == null ? .05 : z.fill, stroke: z.col, 'stroke-opacity': on ? 1 : .6, 'stroke-width': on ? 2.6 : 1.8, 'stroke-dasharray': z.solid ? '' : '8 6', 'data-k': 'zone', 'data-id': z.id, style: 'pointer-events:stroke' }, g);
+    mk('rect', { x: z.x, y: z.y, width: z.w, height: 30, rx: 12, fill: z.col, 'fill-opacity': .12, 'data-k': 'zone', 'data-id': z.id, style: 'cursor:pointer' }, g);
+    const right = z.align === 'right';
+    txt(g, right ? z.name : z.name.toUpperCase(), right ? z.x + z.w - 14 : z.x + 14, z.y + 20, { fill: z.col, 'font-size': 12, 'font-weight': 700, 'letter-spacing': right ? '.02em' : '.14em', 'text-anchor': right ? 'end' : 'start', 'font-style': right ? 'italic' : 'normal' });
+  });
+
+  M.buses.forEach(b => {
+    const on = isSel('bus', b.id), down = b.state === 'down', col = down ? RED : b.col, d = b.dir === 'v' ? `M${b.x} ${b.y}V${b.y + b.len}` : `M${b.x} ${b.y}H${b.x + b.len}`;
+    mk('path', { d, fill: 'none', stroke: col, 'stroke-width': 18, 'stroke-opacity': 0, 'data-k': 'bus', 'data-id': b.id, style: 'cursor:pointer' }, linkG);
+    if (on) mk('path', { d, fill: 'none', stroke: '#7fd6ff', 'stroke-width': 10, 'stroke-opacity': .2, 'pointer-events': 'none' }, linkG);
+    const el = mk('path', { d, fill: 'none', stroke: col, 'stroke-width': 3.6, 'stroke-opacity': .75, 'stroke-linecap': 'round', 'pointer-events': 'none' }, linkG);
+    LK[b.id] = { el, len: b.len, col, l: b, parts: [] };
+  });
+
+  M.links.forEach(l => {
+    const d = route(l); if (!d) return;
+    const K = KINDS[l.kind] || KINDS.fabric, down = l.state === 'down', deg = l.state === 'degraded', plan = l.state === 'planned', on = isSel('link', l.id);
+    const col = down ? RED : deg ? AMBER : plan ? GREY : K.col;
+    mk('path', { d, fill: 'none', stroke: col, 'stroke-width': 14, 'stroke-opacity': 0, 'data-k': 'link', 'data-id': l.id, style: 'cursor:pointer' }, linkG);
+    if (on) mk('path', { d, fill: 'none', stroke: col, 'stroke-width': 9, 'stroke-opacity': .18, 'pointer-events': 'none' }, linkG);
+    const el = mk('path', { d, fill: 'none', stroke: col, 'stroke-width': on ? 3.4 : 2.6, 'stroke-opacity': down ? .9 : plan ? .5 : .6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'pointer-events': 'none' }, linkG);
+    const dash = down ? '7 7' : plan ? '7 6' : K.dash; if (dash) el.setAttribute('stroke-dasharray', dash);
+    const len = el.getTotalLength();
+    if ((l.label || down) && len > 4) {
+      const m = el.getPointAtLength(len / 2), s = down ? 'DOWN' : l.label, w = s.length * 7.4 + 16, lg = mk('g', { 'pointer-events': 'none' }, linkG);
+      mk('rect', { x: m.x - w / 2, y: m.y - 10, width: w, height: 20, rx: 3, fill: '#04070b', stroke: col, 'stroke-opacity': .8 }, lg);
+      txt(lg, s, m.x, m.y + 4, { 'text-anchor': 'middle', fill: col, 'font-size': 11, 'font-weight': 700 });
+    }
+    LK[l.id] = { el, len, col, l, parts: [] };
+  });
+
+  M.nodes.forEach(n => {
+    const T = TYPES[n.type] || TYPES.dc, G = geom(n), on = isSel('node', n.id), plan = n.state === 'planned', sc = STATE_COL[n.state], col = T.col;
+    const g = mk('g', { transform: `translate(${n.x} ${n.y})`, 'data-k': 'node', 'data-id': n.id, style: 'cursor:pointer', opacity: plan ? .55 : 1 }, nodeG);
+    mk('rect', { width: G.w, height: G.h, fill: '#000', 'fill-opacity': 0 }, g);
+    if (on) mk('rect', { x: -5, y: -5, width: G.w + 10, height: G.h + 10, rx: 12, fill: 'none', stroke: '#7fd6ff', 'stroke-dasharray': '4 4', 'stroke-width': 1.6 }, g);
+    if (!T.shape) {
+      mk('rect', { width: G.w, height: G.h, rx: 8, fill: '#06101a' }, g);
+      mk('rect', { width: G.w, height: G.h, rx: 8, fill: col, 'fill-opacity': .1, stroke: sc || col, 'stroke-width': sc ? 2.6 : 2, 'stroke-dasharray': plan ? '6 5' : '' }, g);
+      mk('path', { d: ICON[T.icon], transform: 'translate(28 29) scale(1.25)', fill: col, 'fill-opacity': .15, stroke: col, 'stroke-width': 1.7, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, g);
+      txt(g, n.name, 54, 26, { fill: col, 'font-size': 13, 'font-weight': 700 });
+      txt(g, n.sub || T.name, 54, 43, { fill: '#6f8797', 'font-size': 10.5, 'letter-spacing': '.04em' });
+      if (sc && !plan) mk('circle', { cx: G.w - 12, cy: 12, r: 4.5, fill: sc }, g);
+      pills(g, n.tags, G.w + 12, G.h / 2);
+    } else {
+      if (T.shape === 'hex') {
+        mk('polygon', { points: hexPts(G.lcx, G.lcy, G.r), fill: '#06101a' }, g);
+        mk('polygon', { points: hexPts(G.lcx, G.lcy, G.r), fill: col, 'fill-opacity': .16, stroke: sc || col, 'stroke-width': sc ? 3 : 2.2, 'stroke-linejoin': 'round', 'stroke-dasharray': plan ? '6 4' : '' }, g);
+        mk('path', { d: ICON[T.icon], transform: `translate(${G.lcx} ${G.lcy}) scale(1.1)`, fill: 'none', stroke: col, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, g);
+        if (sc && !plan) mk('circle', { cx: G.lcx + G.r * .8, cy: G.lcy - G.r * .8, r: 4.5, fill: sc }, g);
+      } else {
+        mk('path', { d: ICON[T.icon], transform: `translate(${G.lcx} ${G.lcy}) scale(2.7)`, fill: col, 'fill-opacity': .2, stroke: sc || col, 'stroke-width': 1.3, 'stroke-linejoin': 'round' }, g);
+      }
+      const lines = String(n.name).split('\n');
+      lines.forEach((s, i) => {
+        const y = G.top ? G.lcy - G.r - 6 - (lines.length - 1 - i) * 14 : G.lcy + G.r + 15 + i * 14;
+        txt(g, s, G.lcx, y, { 'text-anchor': 'middle', fill: T.shape === 'bare' ? '#e9f1f7' : '#c8d8e2', 'font-size': T.shape === 'bare' ? 14 : 12, 'font-weight': 600 });
+      });
+    }
+  });
+
+  M.notes.forEach(k => {
+    const on = isSel('note', k.id), g = mk('g', {}, noteG);
+    if (k.brace) {
+      const w = k.brace, d = `M${k.x} ${k.y}V${k.y + 10}Q${k.x} ${k.y + 20} ${k.x + 10} ${k.y + 20}H${k.x + w / 2 - 12}Q${k.x + w / 2} ${k.y + 20} ${k.x + w / 2} ${k.y + 30}Q${k.x + w / 2} ${k.y + 20} ${k.x + w / 2 + 12} ${k.y + 20}H${k.x + w - 10}Q${k.x + w} ${k.y + 20} ${k.x + w} ${k.y + 10}V${k.y}`;
+      mk('path', { d, fill: 'none', stroke: on ? '#7fd6ff' : (k.col || '#9bb0bf'), 'stroke-width': 4, 'stroke-linecap': 'round', 'pointer-events': 'none' }, g);
+      mk('path', { d, fill: 'none', stroke: '#000', 'stroke-opacity': 0, 'stroke-width': 18, 'data-k': 'note', 'data-id': k.id, style: 'cursor:pointer' }, g);
+    } else {
+      const lines = String(k.text || '').split('\n'), sz = k.size || 13, hit = mk('rect', { fill: '#000', 'fill-opacity': 0, 'data-k': 'note', 'data-id': k.id, style: 'cursor:pointer' }, g);
+      const t = txt(g, '', k.x, k.y, { 'text-anchor': 'middle', fill: k.col || '#c8d8e2', 'font-size': sz, 'font-weight': k.bold ? 700 : 400 });
+      lines.forEach((s, i) => { const ts = mk('tspan', { x: k.x, dy: i ? sz * 1.5 : 0 }, t); ts.textContent = s; });
+      const b = t.getBBox(); hit.setAttribute('x', b.x - 6); hit.setAttribute('y', b.y - 4); hit.setAttribute('width', b.width + 12); hit.setAttribute('height', b.height + 8);
+      if (on) { hit.setAttribute('stroke', '#7fd6ff'); hit.setAttribute('stroke-dasharray', '4 4'); }
+    }
+  });
+  stats(); inspector();
+}
+
+// ───────────────────────────── traffic: points travelling on the links
+const PSPEED = 95;
+function parts(now) {
+  Object.values(LK).forEach(L => {
+    const live = OPT.flow && L.l.state !== 'down' && L.l.state !== 'planned' && L.len > 10;
+    const want = live ? clamp(Math.round(L.len / 110), 1, 7) : 0;
+    while (L.parts.length < want) { const g = mk('g', {}, partG); L.parts.push({ g, glow: mk('circle', { r: 8, fill: L.col, opacity: .25 }, g), head: mk('circle', { r: 3.6, fill: '#fff', stroke: L.col, 'stroke-width': 2 }, g) }); }
+    while (L.parts.length > want) L.parts.pop().g.remove();
+    const sp = L.l.state === 'degraded' ? PSPEED * .35 : PSPEED, rev = L.l.flow === 'ba';
+    L.parts.forEach((p, i) => {
+      let u = ((now / 1000 * sp + (L.len / L.parts.length) * i) % L.len + L.len) % L.len; if (rev) u = L.len - u;
+      const pt = L.el.getPointAtLength(u); p.head.setAttribute('cx', pt.x); p.head.setAttribute('cy', pt.y); p.glow.setAttribute('cx', pt.x); p.glow.setAttribute('cy', pt.y);
+    });
+  });
+}
+function frame(now) { requestAnimationFrame(frame); parts(now); }
+
+
+function stats() {
+  $('kN').textContent = M.nodes.length; $('kL').textContent = M.links.length;
+  const f = [...M.nodes, ...M.links, ...M.buses].filter(o => o.state === 'down' || o.state === 'degraded').length;
+  $('kD').textContent = f; $('kDW').classList.toggle('hot', f > 0); $('title').textContent = M.title || 'UNTITLED';
+}
+
+// ───────────────────────────── read-only inspector
+const find = () => !sel ? null : sel.k === 'node' ? nodeById(sel.id) : sel.k === 'link' ? M.links.find(x => x.id === sel.id) : sel.k === 'zone' ? M.zones.find(x => x.id === sel.id) : sel.k === 'bus' ? busById(sel.id) : M.notes.find(x => x.id === sel.id);
+function inspector() {
+  const b = $('inspBody'), o = find();
+  if (!o) { b.className = 'empty'; b.innerHTML = 'Click a component, link or zone to see its details.'; return; }
+  b.className = '';
+  const row = (k, v) => v ? `<div class="f"><label>${k}</label><div class="v">${esc(v).replace(/\n/g, '<br>')}</div></div>` : '';
+  if (sel.k === 'node') b.innerHTML = row('Component', String(o.name).replace(/\n/g, ' ')) + row('Type', (TYPES[o.type] || TYPES.dc).name) + row('State', o.state) + row('About', o.info)
+    + row('Connected to', M.links.filter(l => l.a === o.id || l.b === o.id).map(l => nameOf(l.a === o.id ? l.b : l.a)).join('\n'));
+  else if (sel.k === 'link') b.innerHTML = row('Link', nameOf(o.a) + ' → ' + nameOf(o.b)) + row('Kind', (KINDS[o.kind] || KINDS.fabric).name) + row('Label', o.label) + row('State', o.state);
+  else b.innerHTML = row(sel.k === 'zone' ? 'Zone' : sel.k === 'bus' ? 'Shared network' : 'Note', o.name || o.text) + row('About', o.info);
+}
+
+// ───────────────────────────── view controls: select, pan, zoom
+function bounds() {
+  const xs = [], ys = [];
+  M.nodes.forEach(n => { const g = geom(n); xs.push(n.x - 10, n.x + g.w + 10); ys.push(n.y - 30, n.y + g.h + 10); });
+  M.zones.forEach(z => { xs.push(z.x, z.x + z.w); ys.push(z.y, z.y + z.h); });
+  M.buses.forEach(b => { xs.push(b.x, b.dir === 'v' ? b.x : b.x + b.len); ys.push(b.y, b.dir === 'v' ? b.y + b.len : b.y); });
+  M.notes.forEach(k => { xs.push(k.x - 150, k.x + 150); ys.push(k.y - 20, k.y + 50); });
+  return xs.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : null;
+}
+function fit() {
+  const b = bounds(); if (!b) return;
+  const panel = OPT.panels && innerWidth > 900 ? 300 : 12, L = 12, T = 92, B = 16, w = innerWidth - L - panel, h = innerHeight - T - B, bw = b[2] - b[0], bh = b[3] - b[1];
+  V.k = clamp(Math.min(w / bw, h / bh), .2, 1.4); V.x = L + (w - bw * V.k) / 2 - b[0] * V.k; V.y = T + (h - bh * V.k) / 2 - b[1] * V.k; applyView();
+}
+let drag = null;
+const hitOf = t => { const e = t.closest && t.closest('[data-k]'); return e ? { k: e.dataset.k, id: e.dataset.id } : null; };
+svg.addEventListener('pointerdown', e => { drag = { sx: e.clientX, sy: e.clientY, ox: V.x, oy: V.y, hit: hitOf(e.target), moved: false }; });
+addEventListener('pointermove', e => {
+  if (!drag) return; if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 3) { drag.moved = true; svg.classList.add('panning'); }
+  if (drag.moved) { V.x = drag.ox + e.clientX - drag.sx; V.y = drag.oy + e.clientY - drag.sy; applyView(); }
+});
+addEventListener('pointerup', () => { if (!drag) return; const d = drag; drag = null; svg.classList.remove('panning'); if (!d.moved) { sel = d.hit; render(); } });
+svg.addEventListener('wheel', e => { e.preventDefault(); const k = clamp(V.k * Math.exp(-e.deltaY * .0012), .15, 2.5), r = k / V.k; V.x = e.clientX - (e.clientX - V.x) * r; V.y = e.clientY - (e.clientY - V.y) * r; V.k = k; applyView(); }, { passive: false });
+function setTheme(light) { OPT.light = light; document.body.classList.toggle('light', light); $('tTheme').textContent = light ? 'DARK' : 'LIGHT'; }
+function setFlow(on) { OPT.flow = on; $('tFlow').classList.toggle('on', on); }
+$('tTheme').onclick = () => setTheme(!OPT.light);
+$('tFlow').onclick = () => setFlow(!OPT.flow);
+$('tFit').onclick = fit;
+addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (k === 'f') fit(); else if (k === 't') setTheme(!OPT.light); else if (e.key === 'Escape') { sel = null; render(); } });
+
+// ───────────────────────────── boot: the diagram of the targeted regional hub
+const HUB = (new URLSearchParams(location.search).get('hub') || 'par').replace(/[^a-z0-9-]/gi, '');
+setTheme(true);
+fetch(`hubs/${HUB}.json`, { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(j => {
+  M = { title: j.title || HUB, zones: j.zones || [], buses: j.buses || [], nodes: j.nodes || [], links: j.links || [], notes: j.notes || [] };
+  render(); fit(); requestAnimationFrame(frame); addEventListener('resize', fit);
+}).catch(e => { $('title').textContent = `No diagram for hub "${HUB}" (${e.message})`; });
+
+})();
+</script>
+</body>
+</html>

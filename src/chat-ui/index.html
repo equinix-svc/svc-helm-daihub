@@ -41,6 +41,17 @@ body{font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Tahoma,Verdana,Robo
 .bar select option{color:#1d1d1d}
 .bar input::placeholder{color:rgba(255,255,255,.65)}
 
+/* test target */
+.targets{background:#fff;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:.5rem 1.6rem;padding:.5rem 1.5rem;flex-shrink:0}
+.tgt{display:flex;align-items:center;gap:.5rem}
+.tgt>span{font-size:.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#5b6478}
+.tseg{display:flex;flex-wrap:wrap;background:var(--bg);border:1px solid var(--border);border-radius:20px;padding:2px}
+.tseg button{font-family:inherit;font-size:.7rem;font-weight:600;border:0;background:transparent;color:var(--ink);border-radius:18px;padding:.22rem .7rem;cursor:pointer;white-space:nowrap}
+.tseg button.active{background:var(--ink);color:#fff}
+.tseg button:disabled{color:#a3a9b6;cursor:not-allowed}
+.studio{flex:1;display:flex;min-height:0;padding:1rem 1.25rem}
+.studio iframe{flex:1;border:0;border-radius:var(--radius);box-shadow:var(--shadow);background:#f1f5f8}
+
 /* tabs */
 .tabs{background:#fff;border-bottom:1px solid var(--border);box-shadow:0 1px 2px rgba(0,0,0,.05);display:flex;gap:1.2rem;padding:0 1.5rem;flex-shrink:0}
 .tab{font-family:inherit;font-size:.78rem;background:none;border:0;border-bottom:2px solid transparent;color:#5b6478;padding:.65rem 1.4rem;cursor:pointer}
@@ -209,6 +220,7 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
 
 /* web interfaces tab */
 .page{flex:1;overflow-y:auto;padding:1rem 1.25rem}
+@media (max-width:1100px){ .studio{height:75vh;flex:none} }
 .page .card{max-width:1100px;margin:0 auto;padding-bottom:.9rem}
 .page .tbl{padding:.75rem .85rem 0;font-size:.8rem}
 .page a{color:var(--blue);font-weight:600;text-decoration:none}.page a:hover{text-decoration:underline}
@@ -225,10 +237,8 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
 <body>
 <header class="top">
   <img class="logo" src="equinix-logo.svg" alt="Equinix">
-  <a class="nav" href="/chat/">DAI Hub</a>
-  <a class="nav" href="/ui/" target="_blank" rel="noopener">LiteLLM Admin</a>
-  <a class="nav" id="nav-langfuse" href="http://localhost:3000" target="_blank" rel="noopener">Langfuse</a>
-  <a class="nav active" href="/chat/">Distributed AI Hub Chat</a>
+  <a class="nav" href="/ui/" target="_blank" rel="noopener">LiteLLM Dashboard</a>
+  <a class="nav" id="nav-langfuse" href="http://localhost:3000" target="_blank" rel="noopener">Langfuse Dashboard</a>
   <span class="grow"></span>
   <span class="who"><span class="sdot" id="dot"></span><span id="status">Checking...</span></span>
   <span class="who" id="who" hidden>Signed in as <b id="user-name"></b></span>
@@ -237,7 +247,7 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
   <h1>Distributed AI Hub Chat</h1><span class="ver">v2.0</span>
   <span class="grow"></span>
   <button class="pbtn solid" id="new-chat" type="button">✦ New chat</button>
-  <label for="model">Model</label><select id="model"><option>llm-pool</option></select>
+  <label for="model">Model</label><select id="model"><option value="llm-pool">llm-pool (Groq + Gemini)</option></select>
   <div class="seg" title="RAG adds passages from the knowledge base to your request">
     <button type="button" id="rag-off" class="active">Standard</button><button type="button" id="rag-on">RAG</button>
   </div>
@@ -246,8 +256,10 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
   <button class="pbtn" id="export" type="button">Export</button>
   <a class="pbtn" href="classic.html" style="text-decoration:none">Classic page</a>
 </div>
+<div class="targets" id="targets" aria-label="Test target"></div>
 <nav class="tabs">
   <button class="tab active" type="button" data-tab="chat">Chat</button>
+  <button class="tab" type="button" data-tab="studio">Design Studio</button>
   <button class="tab" type="button" data-tab="links">Web Interfaces</button>
 </nav>
 
@@ -337,6 +349,10 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
       <div class="ent-section"><div class="ent-meta">verdict · usage · cost · latency</div><div id="tele-out"><span class="muted">Send a message to see it.</span></div></div>
     </div>
   </aside>
+</div>
+
+<div class="studio" id="tab-studio" hidden>
+  <iframe id="studio" title="Design Studio: the targeted hub" data-src="studio/"></iframe>
 </div>
 
 <div class="page" id="tab-links" hidden>
@@ -774,7 +790,7 @@ async function runBatch(opts) {
       &nbsp;·&nbsp; ${fmtUsd(totalCost)} &nbsp;·&nbsp; ${elapsed}s elapsed${opts.cache ? ` &nbsp;·&nbsp; cache hits ${cacheHits}/${TOTAL}` : ''}
       <table class="sum-tbl"><tr><th>Backend</th><th>Req</th><th>Avg latency</th><th>Avg out tok</th><th>Cost</th></tr>${rows}</table>
       <div style="margin-top:.5rem">View spend activity →
-      <a href="/ui/" target="_blank" rel="noopener">LiteLLM dashboard</a>
+      <a href="/ui/" target="_blank" rel="noopener">LiteLLM Dashboard</a>
       &nbsp;(Usage &gt; Daily Activity)</div>
     </div>`);
 
@@ -1288,11 +1304,33 @@ function renderChecks(run, res) {
 }
 
 
+// ── Test target ──────────────────────────────────────────────────────────────
+// What a test runs against. The first option of each group is what this page talks to today; the others are shown for
+// later use and cannot be selected. To open one, give it `ready: true` and wire it in (regional hub: its id names the
+// diagram studio/hubs/<id>.json).
+const TARGETS = [
+  { key: 'region',  label: 'Region hub',    options: [['par', 'Paris', true], ['fra', 'Frankfurt'], ['lon', 'London'], ['was', 'Washington DC'], ['sin', 'Singapore']] },
+  { key: 'gateway', label: 'AI Gateway',    options: [['litellm', 'LiteLLM', true], ['portkey', 'Portkey'], ['panw', 'Palo Alto AI Gateway NE'], ['iterate', 'iterate.ai'], ['zenlayer', 'Zenlayer']] },
+  { key: 'guard',   label: 'AI Guardrails', options: [['llmguard', 'LLM Guard + Presidio', true], ['airs', 'Prisma AIRS'], ['f5', 'F5 AI Guardrails']] },
+  { key: 'obs',     label: 'Observability', options: [['langfuse', 'Langfuse', true], ['grafana', 'Grafana + InfluxDB']] },
+];
+const target = Object.fromEntries(TARGETS.map(t => [t.key, t.options.find(o => o[2])[0]]));
+function drawTargets() {
+  const box = document.getElementById('targets');
+  box.innerHTML = TARGETS.map(t => `<div class="tgt"><span>${t.label}</span><div class="tseg">` + t.options.map(([id, name, ready]) =>
+    `<button type="button" data-key="${t.key}" data-id="${id}"${ready ? '' : ' disabled title="Not available yet"'} class="${target[t.key] === id ? 'active' : ''}">${name}</button>`).join('') + '</div></div>').join('');
+  box.querySelectorAll('button:not(:disabled)').forEach(b => { b.onclick = () => { target[b.dataset.key] = b.dataset.id; drawTargets(); if (!document.getElementById('tab-studio').hidden) showStudio(); }; });
+}
+function showStudio() {
+  const f = document.getElementById('studio'), src = f.dataset.src + '?hub=' + target.region;
+  if (f.getAttribute('src') !== src) f.setAttribute('src', src);
+}
+
 // ── Page controls ────────────────────────────────────────────────────────────
 const LINKS = [   // [label, url, note]: the first two are on the node itself, the others are cluster-internal (SSH tunnel)
-  ['LiteLLM admin', '/ui/', 'login: the admin account'],
+  ['LiteLLM Dashboard', '/ui/', 'login: the admin account'],
   ['LiteLLM API', '/', 'Bearer <key>'],
-  ['Langfuse', 'http://localhost:3000', 'SSH tunnel'],
+  ['Langfuse Dashboard', 'http://localhost:3000', 'SSH tunnel'],
   ['Qdrant', 'http://localhost:6333/dashboard', 'SSH tunnel'],
   ['SeaweedFS', 'http://localhost:8888', 'SSH tunnel'],
 ];
@@ -1307,6 +1345,17 @@ function setMode() {
   keyEl.hidden = !ownKey;
   document.getElementById('mykey').textContent = ownKey ? 'Use the demo key' : 'Use my own key';
 }
+// Model list: the names the gateway serves, labelled by provider; below them, providers with no model configured yet.
+const MODEL_LABELS = { 'llm-pool': 'llm-pool (Groq + Gemini)', 'groq-qwen': 'Groq · groq-qwen', 'gemini-flash': 'Gemini · gemini-flash' };
+const LATER_PROVIDERS = ['Amazon Bedrock', 'OpenAI', 'Together.ai'];
+function drawModels(ids) {
+  modelEl.innerHTML = '';
+  ids.forEach(i => modelEl.add(new Option(MODEL_LABELS[i] || i, i)));
+  const g = document.createElement('optgroup'); g.label = 'Not available yet';
+  LATER_PROVIDERS.forEach(n => { const o = new Option(n, n); o.disabled = true; g.appendChild(o); });
+  modelEl.appendChild(g);
+}
+drawModels(['llm-pool']);
 function syncCrumb() { document.getElementById('crumbModel').textContent = modelEl.value; }
 async function connect() {
   try {
@@ -1318,7 +1367,7 @@ async function connect() {
     if (!r.ok) { setState('bad', 'Error ' + r.status); return; }
     setState('ok', ownKey ? 'Connected (own key)' : 'Connected (demo key)'); setMode();
     const ids = (await r.json()).data.map(m => m.id);
-    if (ids.length) { modelEl.innerHTML = ''; ids.forEach(i => modelEl.add(new Option(i, i))); if (ids.includes('llm-pool')) modelEl.value = 'llm-pool'; }
+    if (ids.length) { drawModels(ids); if (ids.includes('llm-pool')) modelEl.value = 'llm-pool'; }
     syncCrumb();
   } catch { setState('bad', 'Offline'); }
 }
@@ -1343,14 +1392,15 @@ modelEl.addEventListener('change', syncCrumb);
 document.querySelectorAll('.card-h').forEach(h => h.addEventListener('click', () => h.parentElement.classList.toggle('closed')));
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === t));
-  ['chat', 'links'].forEach(n => { document.getElementById('tab-' + n).hidden = n !== t.dataset.tab; });
+  ['chat', 'studio', 'links'].forEach(n => { document.getElementById('tab-' + n).hidden = n !== t.dataset.tab; });
+  if (t.dataset.tab === 'studio') showStudio();
 }));
 try { keyEl.value = sessionStorage.getItem('dai_key') || ''; } catch {}
 fetch('config.json').then(r => r.ok ? r.json() : {}).catch(() => ({})).then(c => {
-  if (c.fqdn) { const u = 'https://langfuse.' + c.fqdn; LINKS[2] = ['Langfuse', u, 'login: same as here']; document.getElementById('nav-langfuse').href = u; }
+  if (c.fqdn) { const u = 'https://langfuse.' + c.fqdn; LINKS[2] = ['Langfuse Dashboard', u, 'login: same as here']; document.getElementById('nav-langfuse').href = u; }
   drawLinks();
 });
-welcome(); drawLinks(); setMode(); connect();
+welcome(); drawLinks(); drawTargets(); setMode(); connect();
 renderVerticals();
 loadPack().then(() => renderVerticals());
 

@@ -9,7 +9,7 @@ Helm values, manifests, scripts and Day 0 templates of the Equinix Distributed A
 | [`day0/`](day0/) | Day 0 templates for the Equinix Network Edge virtual device |
 | [`ai-gateway.yaml`](ai-gateway.yaml), [`ai-gateway-cluster.yaml`](ai-gateway-cluster.yaml) | stack files for a single node and for a cluster, generated from `ai-gateway.yaml.in` and `src/` by `scripts/build.py` |
 | [`src/`](src/) | service code and Helm values |
-| [`src/chat-ui/`](src/chat-ui/) | demo chat page at `/chat/` with its scenarios (synthetic data); a light page at `/chat/classic.html` |
+| [`src/chat-ui/`](src/chat-ui/) | demo chat page at `/chat/` with its scenarios (synthetic data) and a view-only Design Studio tab (hub diagrams in `studio/hubs/`); a light page at `/chat/classic.html` |
 | [`services/`](services/) | optional services |
 | [`scripts/`](scripts/) | setup and check scripts |
 
