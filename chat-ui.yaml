@@ -57,7 +57,7 @@ spec:
             pathType: Prefix
             backend: { service: { name: chat-ui, port: { number: 80 } } }
 ---
-# Registers the demo key in LiteLLM: restricted to llm-pool, with a budget and a rate limit. Safe to re-run.
+# Registers the demo key in LiteLLM: restricted to llm-pool, groq-qwen and gemini-flash, with a budget and a rate limit. Safe to re-run.
 apiVersion: batch/v1
 kind: Job
 metadata: { name: chat-demo-key-init, namespace: ai-gateway }
@@ -79,11 +79,15 @@ spec:
             - -c
             - |
               until curl -fs http://ai-litellm:4000/health/readiness >/dev/null; do echo "waiting for LiteLLM"; sleep 10; done
-              code=$(curl -s -o /tmp/r -w '%{http_code}' http://ai-litellm:4000/key/generate \
-                -H "Authorization: Bearer $LITELLM_MASTER_KEY" -H 'Content-Type: application/json' \
-                -d "{\"key\":\"$DEMO_KEY\",\"key_alias\":\"chat-demo\",\"models\":[\"llm-pool\"],\"max_budget\":5,\"rpm_limit\":30,\"metadata\":{\"purpose\":\"chat page demo key\"}}")
+              post() { curl -s -o /tmp/r -w '%{http_code}' "http://ai-litellm:4000/key/$1" \
+                -H "Authorization: Bearer $LITELLM_MASTER_KEY" -H 'Content-Type: application/json' -d "$2"; }
+              models='["llm-pool","groq-qwen","gemini-flash"]'
+              code=$(post generate "{\"key\":\"$DEMO_KEY\",\"key_alias\":\"chat-demo\",\"models\":$models,\"max_budget\":5,\"rpm_limit\":30,\"metadata\":{\"purpose\":\"chat page demo key\"}}")
               echo "key/generate -> $code"
-              [ "$code" = 200 ] || { cat /tmp/r; exit 1; }
+              [ "$code" = 200 ] && exit 0
+              code=$(post update "{\"key\":\"$DEMO_KEY\",\"models\":$models}")   # the key already exists
+              echo "key/update -> $code"
+              [ "$code" = 200 ] || exit 1
 ---
 # Puts the text documents of the demo scenarios into the knowledge base (bucket rag-docs, prefix demo-pack/), so the RAG
 # scenarios have something to retrieve. They are visible to every RAG request. Safe to re-run.
