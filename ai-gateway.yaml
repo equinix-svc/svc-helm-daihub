@@ -238,11 +238,14 @@ data:
     """
     import os
     import re
+    import tempfile
 
     import threading
     import time
 
     import torch
+    from detect_secrets.core.secrets_collection import SecretsCollection
+    from detect_secrets.settings import transient_settings
     from fastapi import FastAPI, HTTPException, Request
     from llm_guard.input_scanners import PromptInjection, Secrets
     from llm_guard.input_scanners.prompt_injection import MatchType
@@ -280,6 +283,8 @@ data:
     # SENTENCE: a small payload hidden in a long legitimate document is diluted when the whole text is scored at once.
     injection_scanner = PromptInjection(match_type=MatchType.SENTENCE)
     secrets_scanner = Secrets()
+    _secrets_lock = threading.Lock()      # detect-secrets keeps its settings in a process-wide global
+    PEM_BLOCK = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY[A-Z ]*-----.*?(?:-----END [A-Z ]*PRIVATE KEY[A-Z ]*-----|\Z)", re.S)
 
     # Three engines for the same model: PyTorch (loaded at start), ONNX Runtime and ONNX Runtime with int8 weights. The two ONNX
     # engines are preloaded in the background after start (PRELOAD_ENGINES) and can also be loaded on demand (POST /engine/<name>/load). A request picks
@@ -446,6 +451,49 @@ data:
             request.state.service_ms = (time.perf_counter() - t0) * 1000
 
 
+    def find_secrets(text: str) -> list:
+        """(line number, value) of every secret detect-secrets reports, with the detectors LLM Guard configures."""
+        fd, path = tempfile.mkstemp()
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+            found = SecretsCollection()
+            with _secrets_lock, transient_settings(secrets_scanner._detect_secrets_config):
+                found.scan_file(path)
+            return [(s.line_number, s.secret_value) for name in found.files for s in found[name] if s.secret_value]
+        finally:
+            os.remove(path)
+
+
+    def redact_secrets(text: str) -> tuple:
+        """Return (redacted text, found). LLM Guard's own redaction is not used: it applies positions taken from the original
+        text one after the other, in an order that changes between calls, so secrets survive and the text gets garbled.
+        Here every position is taken from the original text, overlapping ones are merged, and they are replaced from the end.
+        A value of 8 characters or more is redacted wherever it appears; a shorter one only on the line it was reported on.
+        Private key blocks are redacted whole (the detector only reports their first line)."""
+        starts = [0]
+        for line in text.split("\n"):
+            starts.append(starts[-1] + len(line) + 1)
+        spans = [m.span() for m in PEM_BLOCK.finditer(text)]
+        for number, value in find_secrets(text):
+            lo, hi = 0, len(text)
+            if len(value) < 8 and 0 < number < len(starts):
+                lo, hi = starts[number - 1], starts[number]
+            at = text.find(value, lo, hi)
+            while at >= 0:
+                spans.append((at, at + len(value)))
+                at = text.find(value, at + 1, hi)
+        merged = []
+        for a, b in sorted(spans):
+            if merged and a <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], b)
+            else:
+                merged.append([a, b])
+        for a, b in reversed(merged):
+            text = text[:a] + "******" + text[b:]
+        return text, bool(merged)
+
+
     @app.post("/scan/secrets")
     def scan_secrets(payload: dict, request: Request):
         t0 = time.perf_counter()
@@ -453,8 +501,8 @@ data:
             text = payload.get("text") or ""
             if not text:
                 return {"found": False, "text": text}
-            sanitized, is_valid, _ = secrets_scanner.scan(text)
-            return {"found": not is_valid, "text": sanitized}
+            sanitized, found = redact_secrets(text)
+            return {"found": found, "text": sanitized}
         finally:
             request.state.service_ms = (time.perf_counter() - t0) * 1000
   requirements.txt: |
