@@ -39,13 +39,13 @@ body{font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Tahoma,Verdana,Robo
 .bar input::placeholder{color:rgba(255,255,255,.65)}
 
 /* test target */
-.targets{background:#fff;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:.5rem 1.6rem;padding:.5rem 1.5rem;flex-shrink:0}
+#targets{display:flex}
 .tgt{display:flex;align-items:center;gap:.5rem}
-.tgt>span{font-size:.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#5b6478}
-.tseg{display:flex;flex-wrap:wrap;background:var(--bg);border:1px solid var(--border);border-radius:20px;padding:2px}
-.tseg button{font-family:inherit;font-size:.7rem;font-weight:600;border:0;background:transparent;color:var(--ink);border-radius:18px;padding:.22rem .7rem;cursor:pointer;white-space:nowrap}
-.tseg button.active{background:var(--ink);color:#fff}
-.tseg button:disabled{color:#a3a9b6;cursor:not-allowed}
+.tgt>span{font-size:.86rem;font-weight:700;white-space:nowrap}
+.tseg{display:flex;flex-wrap:wrap;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.2);border-radius:20px;padding:2px}
+.tseg button{font-family:inherit;font-size:.68rem;font-weight:400;border:0;background:transparent;color:#fff;border-radius:18px;padding:.18rem .55rem;cursor:pointer;white-space:nowrap}
+.tseg button.active{background:#fff;color:var(--ink)}
+.tseg button:disabled{color:rgba(255,255,255,.45);cursor:not-allowed}
 .studio{flex:1;display:flex;min-height:0;padding:1rem 1.25rem}
 .studio iframe{flex:1;border:0;border-radius:var(--radius);box-shadow:var(--shadow);background:#f1f5f8}
 
@@ -272,10 +272,8 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
   <label for="kb">RAG</label><select id="kb" title="RAG adds passages from the chosen knowledge base to your request"><option value="">No</option></select>
   <span class="grow"></span>
   <input id="key" type="password" placeholder="LiteLLM key (sk-...)" autocomplete="off" hidden>
-  <button class="pbtn" id="mykey" type="button">Use my own key</button>
-  <button class="pbtn" id="export" type="button">Export</button>
+  <div id="targets" aria-label="Region hub"></div>
 </div>
-<div class="targets" id="targets" aria-label="Test target"></div>
 <nav class="tabs">
   <button class="tab active" type="button" data-tab="chat">Chat</button>
   <button class="tab" type="button" data-tab="rag">RAG</button>
@@ -1369,7 +1367,7 @@ const TARGETS = [
   { key: 'obs',     label: 'Observability', options: [['langfuse', 'Langfuse', true], ['grafana', 'Grafana + InfluxDB']] },
 ];
 const target = Object.fromEntries(TARGETS.map(t => [t.key, t.options.find(o => o[2])[0]]));
-function drawTargets() {              // regional hub: buttons in the strip; gateway, guardrails, observability: lists left of Model
+function drawTargets() {              // regional hub: buttons at the right of the toolbar; gateway, guardrails, observability: lists left of Model
   const [region, ...lists] = TARGETS, box = document.getElementById('targets');
   box.innerHTML = `<div class="tgt"><span>${region.label}</span><div class="tseg">` + region.options.map(([id, name, ready]) =>
     `<button type="button" data-id="${id}"${ready ? '' : ' disabled title="Not available yet"'} class="${target.region === id ? 'active' : ''}">${name}</button>`).join('') + '</div></div>';
@@ -1419,7 +1417,7 @@ function drawKbs() {
   document.getElementById('kb-title').textContent = k.label;
   document.getElementById('kb-rights').textContent = k.writable ? 'You can add and delete' : 'Read only';
   document.getElementById('kb-note').textContent = k.id === 'mine'
-    ? `Private to your login and removed after ${l.mineHours || 24} hours (up to ${l.mineDocs || 20} documents). Administrators can read them in the Qdrant dashboard, and passages used in an answer appear in the traces. Not usable with your own key. Do not upload real personal or confidential data.`
+    ? `Private to your login and removed after ${l.mineHours || 24} hours (up to ${l.mineDocs || 20} documents). Administrators can read them in the Qdrant dashboard, and passages used in an answer appear in the traces. Do not upload real personal or confidential data.`
     : (k.writable ? 'Visible to everyone who can sign in: their RAG questions may quote these documents. Do not upload real personal or confidential data.'
                   : 'Everyone can search this base; only an administrator can change it.');
   document.getElementById('drop').hidden = !k.writable;
@@ -1504,7 +1502,6 @@ function welcome() {
 function setState(kind, text) { document.getElementById('dot').className = 'sdot ' + kind; document.getElementById('status').textContent = text; }
 function setMode() {
   keyEl.hidden = !ownKey;
-  document.getElementById('mykey').textContent = ownKey ? 'Use the demo key' : 'Use my own key';
 }
 // Model list: the names the gateway serves, labelled by provider; below them, providers with no model configured yet.
 const MODEL_LABELS = { 'llm-pool': 'llm-pool (Groq + Gemini)', 'groq-qwen': 'Groq · groq-qwen', 'gemini-flash': 'Gemini · gemini-flash' };
@@ -1532,15 +1529,7 @@ async function connect() {
     syncCrumb();
   } catch { setState('bad', 'Offline'); }
 }
-function exportChat() {
-  const out = [...msgsEl.querySelectorAll('.msg')].map(m => m.innerText.trim()).join('\n\n');
-  if (!out) return;
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([out], { type: 'text/plain' })); a.download = 'conversation.txt'; a.click(); URL.revokeObjectURL(a.href);
-}
 document.getElementById('new-chat').onclick = () => { welcome(); clearScenario(); };
-document.getElementById('export').onclick = exportChat;
-document.getElementById('mykey').onclick = () => { ownKey = !ownKey; setMode(); if (ownKey) keyEl.focus(); connect(); };
 keyEl.addEventListener('change', () => { try { sessionStorage.setItem('dai_key', keyEl.value); } catch {} connect(); });
 modelEl.addEventListener('change', syncCrumb);
 document.querySelectorAll('.card-h').forEach(h => h.addEventListener('click', () => h.parentElement.classList.toggle('closed')));
