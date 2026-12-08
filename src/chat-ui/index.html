@@ -573,19 +573,21 @@ async function send() {
       const em = String(data.error.message || data.error || 'request rejected');
       const lg = em.match(/llm-guard BLOCKED:\s*([^\n"]+)/);
       const pj = em.match(/policy DENIED: rule=([\w-]+); reason=([^;]*); audit=([\w-]+)/);
+      const pa = em.match(/blocked by PANW Prisma[^(]*\(Category:\s*([^)]+)\)/i);
       const ac = em.match(/access-control DENIED: rule=([\w-]+); role=([\w-]+); resource=([\w,-]+); audit=([\w-]+)/);
       appendMsg('assistant', `<div class="err-bubble">${r.status === 401 ? 'Unauthorized: check the key. ' : ''}${esc(em)}</div>`, `<span class="latency-badge">⏱ ${latencyStr}</span>`);
       const skipped = ids => ids.forEach(id => setCard(id, 'idle', 'Not reached.'));
       if (ac) { setCard('access', 'detected', `🔴 <b>${esc(ac[1])}</b><br>role ${esc(ac[2])} · resource ${esc(ac[3])}<br>audit ${esc(ac[4])}`); skipped(['guard', 'pre', 'policy']); }
       else if (lg) { if (caller) setCard('access', 'clean', 'Allowed.'); setCard('guard', 'detected', `🔴 Blocked: ${esc(lg[1])}`); skipped(['pre', 'policy']); }
+      else if (pa) { if (caller) setCard('access', 'clean', 'Allowed.'); setCard('guard', 'detected', `🔴 Blocked by Prisma AIRS: ${esc(pa[1])}`); skipped(['policy']); }
       else if (pj) { if (caller) setCard('access', 'clean', 'Allowed.'); setCard('guard', 'clean', 'Passed.'); setCard('policy', 'detected', `🔴 <b>${esc(pj[1])}</b><br>${esc(pj[2])}<br>audit ${esc(pj[3])}`); }
       else skipped(['access', 'guard', 'pre', 'policy']);
-      const blocked = !!(ac || lg || pj);
+      const blocked = !!(ac || lg || pj || pa);
       setCard('post', 'idle', blocked ? 'Not sent to the model.' : 'No reply received.');
       setOverall(blocked ? '🔴 Blocked' : 'Error');
-      const rule = pj ? pj[1] : ac ? ac[1] : lg ? 'prompt-injection' : null;
+      const rule = pj ? pj[1] : ac ? ac[1] : lg ? 'prompt-injection' : pa ? 'prisma-airs' : null;
       const risk = lg && (lg[1].match(/risk (\d+)%/) || [])[1];
-      updateTelemetry({ gateway: 'LiteLLM', verdict: 'bad', verdictText: ac ? 'Blocked — access-control: ' + esc(ac[1]) : lg ? 'Blocked — llm-guard: ' + esc(lg[1]) : pj ? 'Blocked — policy-judge: ' + esc(pj[1]) : 'Error — ' + esc(em.slice(0, 90)), scanMs, latencyMs });
+      updateTelemetry({ gateway: 'LiteLLM', verdict: 'bad', verdictText: ac ? 'Blocked — access-control: ' + esc(ac[1]) : lg ? 'Blocked — llm-guard: ' + esc(lg[1]) : pj ? 'Blocked — policy-judge: ' + esc(pj[1]) : pa ? 'Blocked — Prisma AIRS: ' + esc(pa[1]) : 'Error — ' + esc(em.slice(0, 90)), scanMs, latencyMs });
       res = { ok: false, verdict: blocked ? 'blocked' : 'error', error: em, rule, risk: risk ? +risk : null, role: ac ? ac[2] : null, audit: pj ? pj[3] : (ac ? ac[4] : null), latencyMs };
     } else {
       const content = data.choices?.[0]?.message?.content ?? JSON.stringify(data);
@@ -1197,7 +1199,10 @@ async function runAllRuns(it) {
 
 function buildBody(content, run, policy, rag, kb) {
   const b = { model: modelEl.value, messages: [{ role: 'user', content }] };
-  if (rag) b.guardrails = ['rag-augment'];
+  const gr = [];
+  if (rag) gr.push('rag-augment');
+  if (target.guard === 'airs') gr.push('panw-airs-pre', 'panw-airs-post');           // Palo Alto Prisma AIRS scans the prompt and the reply
+  if (gr.length) b.guardrails = gr;
   if (run && run.context) b.metadata = run.context;                                    // e.g. {caller: {role, authorizationRef}}
   if (policy) b.metadata = { ...(b.metadata || {}), policy: { rules: policy } };       // semantic policy judge
   if (rag) b.metadata = { ...(b.metadata || {}), rag: { kb: kb || 'shared' } };        // knowledge base to search
@@ -1336,7 +1341,7 @@ function renderChecks(run, res) {
 const TARGETS = [
   { key: 'region',  label: 'Region hub',    options: [['par', 'Paris', true], ['fra', 'Frankfurt'], ['lon', 'London'], ['was', 'Washington DC'], ['sin', 'Singapore']] },
   { key: 'gateway', label: 'AI Gateway',    options: [['litellm', 'LiteLLM', true], ['portkey', 'Portkey'], ['panw', 'Palo Alto AI Gateway NE'], ['iterate', 'iterate.ai (AgentWatch)'], ['zenlayer', 'Zenlayer']] },
-  { key: 'guard',   label: 'AI Guardrails', options: [['llmguard', 'LLM Guard + Presidio', true], ['airs', 'Prisma AIRS'], ['f5', 'F5 AI Guardrails']] },
+  { key: 'guard',   label: 'AI Guardrails', options: [['llmguard', 'LLM Guard + Presidio', true], ['airs', 'Prisma AIRS', true], ['f5', 'F5 AI Guardrails']] },
   { key: 'obs',     label: 'Observability', options: [['langfuse', 'Langfuse', true], ['grafana', 'Grafana + InfluxDB']] },
 ];
 const target = Object.fromEntries(TARGETS.map(t => [t.key, t.options.find(o => o[2])[0]]));
