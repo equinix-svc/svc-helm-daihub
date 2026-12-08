@@ -53,12 +53,24 @@ guardrails:
         US_SSN: MASK
         PERSON: MASK
         IBAN_CODE: MASK
+  - guardrail_name: panw-airs-pre
+    litellm_params:
+      guardrail: panw_prisma_airs
+      mode: pre_call
+      profile_name: svc-security-profile-EU-paris
+      default_on: false          # opt-in per request: "guardrails": ["panw-airs-pre"]
   # No-op unless the request carries metadata.policy.rules. Keep it after presidio-pre-call: the judge is a hosted model.
   - guardrail_name: policy-judge
     litellm_params:
       guardrail: policy_judge.PolicyJudgeGuardrail
       mode: [pre_call, post_call]
       default_on: true
+  - guardrail_name: panw-airs-post
+    litellm_params:
+      guardrail: panw_prisma_airs
+      mode: post_call
+      profile_name: svc-security-profile-EU-paris
+      default_on: false          # opt-in per request: "guardrails": ["panw-airs-post"]
   - guardrail_name: presidio-post-call
     litellm_params:
       guardrail: presidio
