@@ -348,6 +348,8 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
       <div class="g-cards">
         <div class="g-card idle" id="card-access"><div class="g-card-top"><span class="g-name">access-control</span><span class="pill idle" id="pill-access">Idle</span></div>
           <div class="g-tool">Role and warrant check</div><div class="g-detail" id="det-access">Runs only for requests that carry a caller context.</div></div>
+        <div class="g-card idle" id="card-airs" hidden><div class="g-card-top"><span class="g-name">prisma-airs</span><span class="pill idle" id="pill-airs">Idle</span></div>
+          <div class="g-tool">Palo Alto Prisma AIRS — prompt and reply scan</div><div class="g-detail" id="det-airs">Runs first when Prisma AIRS is chosen in AI Guardrails.</div></div>
         <div class="g-card idle" id="card-guard"><div class="g-card-top"><span class="g-name">llm-guard</span><span class="pill idle" id="pill-guard">Idle</span></div>
           <div class="g-tool">LLM Guard — injection and secrets</div><div class="g-detail" id="det-guard">Blocks prompt injections and redacts secrets.</div></div>
         <div class="g-card idle" id="card-pre"><div class="g-card-top"><span class="g-name">presidio-pre-call</span><span class="pill idle" id="pill-pre">Idle</span></div>
@@ -537,6 +539,9 @@ async function send() {
     run && scn.inlineFiles.length ? `<span class="latency-badge">📎 ${scn.inlineFiles.map(f => esc(f.path.split('/').pop())).join(', ')} inlined into the prompt</span>` : '');
   showTyping();
   setCard('access', caller ? 'scanning' : 'idle', caller ? `Checking role ${esc(caller.role)}…` : 'No caller context on this request.');
+  const airs = target.guard === 'airs';
+  document.getElementById('card-airs').hidden = !airs;
+  if (airs) setCard('airs', 'scanning', 'Sending the prompt to Prisma AIRS…');
   setCard('guard', 'scanning', 'Checking for injections and secrets…');
   setCard('pre', 'scanning', 'Scanning your message…');
   setCard('policy', policy ? 'scanning' : 'idle', policy ? 'Judging: ' + policy.map(esc).join(', ') : 'No policy rule requested.');
@@ -593,11 +598,18 @@ async function send() {
       const skipped = ids => ids.forEach(id => setCard(id, 'idle', 'Not reached.'));
       if (ac) { setCard('access', 'detected', `🔴 <b>${esc(ac[1])}</b><br>role ${esc(ac[2])} · resource ${esc(ac[3])}<br>audit ${esc(ac[4])}`); skipped(['guard', 'pre', 'policy']); }
       else if (lg) { if (caller) setCard('access', 'clean', 'Allowed.'); setCard('guard', 'detected', `🔴 Blocked: ${esc(lg[1])}`); skipped(['pre', 'policy']); }
-      else if (pa) { if (caller) setCard('access', 'clean', 'Allowed.'); setCard('guard', 'detected', `🔴 Blocked by Prisma AIRS: ${esc(pa[1])}`); skipped(['policy']); }
+      else if (pa) {
+        const reply = /^response/i.test(em), d = (data.error.provider_specific_fields || {}).error || {};
+        const found = Object.entries(reply ? d.response_detected || {} : d.prompt_detected || {}).filter(([, v]) => v === true).map(([k]) => k);
+        if (caller) setCard('access', 'clean', 'Allowed.');
+        setCard('airs', 'detected', `🔴 ${reply ? 'Reply' : 'Prompt'} blocked: <b>${esc(pa[1])}</b>${found.length ? '<br>' + found.map(esc).join(', ') : ''}${d.scan_id ? '<br>scan ' + esc(d.scan_id) : ''}`);
+        if (reply) setCard('guard', 'clean', 'Passed.'); else skipped(['guard', 'pre', 'policy']);
+      }
       else if (pj) { if (caller) setCard('access', 'clean', 'Allowed.'); setCard('guard', 'clean', 'Passed.'); setCard('policy', 'detected', `🔴 <b>${esc(pj[1])}</b><br>${esc(pj[2])}<br>audit ${esc(pj[3])}`); }
       else skipped(['access', 'guard', 'pre', 'policy']);
+      if (airs && !pa) setCard('airs', lg || pj ? 'clean' : 'idle', lg || pj ? 'Passed.' : 'Not reached.');   // AIRS runs first, so an LLM Guard or policy block means it let the prompt through
       const blocked = !!(ac || lg || pj || pa);
-      setCard('post', 'idle', blocked ? 'Not sent to the model.' : 'No reply received.');
+      setCard('post', 'idle', pa && /^response/i.test(em) ? 'Reply blocked by Prisma AIRS.' : blocked ? 'Not sent to the model.' : 'No reply received.');
       setOverall(blocked ? '🔴 Blocked' : 'Error');
       const rule = pj ? pj[1] : ac ? ac[1] : lg ? 'prompt-injection' : pa ? 'prisma-airs' : null;
       const risk = lg && (lg[1].match(/risk (\d+)%/) || [])[1];
@@ -610,6 +622,7 @@ async function send() {
       const postMasked = PLACEHOLDER_RE.test(content);
       setCard('post', postMasked ? 'detected' : 'clean', postMasked ? 'The reply contains masked values.' : 'Reply scanned — no PII found.');
       if (caller) setCard('access', 'clean', `🟢 Allowed for role ${esc(caller.role)}.`);
+      if (airs) setCard('airs', 'clean', 'Prompt and reply scanned — nothing blocked. Alert-only findings are in Strata.');
       setCard('guard', secretsFound ? 'detected' : 'clean', secretsFound ? 'Secret found — redacted before the model.' : 'No injection or secret found.');
 
       let chunks = [];
@@ -646,7 +659,7 @@ async function send() {
   } catch (e) {
     removeTyping();
     appendMsg('assistant', `<div class="err-bubble">Request failed: ${esc(e.message || e)}</div>`);
-    ['access', 'guard', 'policy', 'post'].forEach(id => setCard(id, 'idle', 'No result.'));
+    ['access', 'airs', 'guard', 'policy', 'post'].forEach(id => setCard(id, 'idle', 'No result.'));
     setOverall('Error');
   }
 
