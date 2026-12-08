@@ -1836,7 +1836,7 @@ spec:
           litellm_params:
             guardrail: panw_prisma_airs
             mode: pre_call
-            profile_name: svc-security-profile-EU-paris
+            profile_name: SVC-SEC-profile-EU-ALL
             default_on: false          # opt-in per request: "guardrails": ["panw-airs-pre"]
         # No-op unless the request carries metadata.policy.rules. Keep it after presidio-pre-call: the judge is a hosted model.
         - guardrail_name: policy-judge
@@ -1848,7 +1848,7 @@ spec:
           litellm_params:
             guardrail: panw_prisma_airs
             mode: post_call
-            profile_name: svc-security-profile-EU-paris
+            profile_name: SVC-SEC-profile-EU-ALL
             default_on: false          # opt-in per request: "guardrails": ["panw-airs-post"]
         - guardrail_name: presidio-post-call
           litellm_params:
