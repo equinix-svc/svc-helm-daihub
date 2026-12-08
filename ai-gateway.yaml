@@ -1046,6 +1046,9 @@ data:
                string message.
     post_call: secrets redaction on the model reply.
     If the llm-guard service is unreachable the request passes unchanged (fail open, logged).
+    When the request asks for Prisma AIRS (guardrails panw-airs-pre / panw-airs-post, set by the chat page's AI Guardrails list),
+    AIRS replaces this guardrail for that request: the hook returns without scanning. Requests that do not ask for AIRS are
+    always scanned.
     """
     import os
 
@@ -1067,7 +1070,15 @@ data:
 
 
     class LlmGuardGuardrail(CustomGuardrail):
+        def _replaced_by(self, data: dict, name: str) -> bool:
+            try:
+                return name in (self.get_guardrail_from_metadata(data) or [])
+            except Exception:
+                return False
+
         async def async_pre_call_hook(self, user_api_key_dict, cache, data: dict, call_type):
+            if self._replaced_by(data, "panw-airs-pre"):
+                return data
             messages = data.get("messages") or []
             try:
                 last = next((m for m in reversed(messages)
@@ -1088,6 +1099,8 @@ data:
             return data
 
         async def async_post_call_success_hook(self, data: dict, user_api_key_dict, response):
+            if self._replaced_by(data, "panw-airs-post"):
+                return response
             try:
                 for choice in getattr(response, "choices", None) or []:
                     msg = getattr(choice, "message", None)

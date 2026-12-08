@@ -465,7 +465,9 @@ function fillEx(k) {
   msgEl.focus();
 }
 
+let guardReplaced = false;
 function setCard(id, state, detail) {
+  if (id === 'guard' && guardReplaced) { state = 'idle'; detail = 'Replaced by Prisma AIRS for this request.'; }
   const labels = {idle:'Idle', scanning:'Scanning…', clean:'🟢 Clean', detected:'🔴 Detected'};
   document.getElementById('card-' + id).className = 'g-card ' + state;
   const pill = document.getElementById('pill-' + id);
@@ -541,6 +543,7 @@ async function send() {
   setCard('access', caller ? 'scanning' : 'idle', caller ? `Checking role ${esc(caller.role)}…` : 'No caller context on this request.');
   const airs = target.guard === 'airs';
   document.getElementById('card-airs').hidden = !airs;
+  guardReplaced = airs;                                               // Prisma AIRS replaces LLM Guard for this request: its card stays idle
   if (airs) setCard('airs', 'scanning', 'Sending the prompt to Prisma AIRS…');
   setCard('guard', 'scanning', 'Checking for injections and secrets…');
   setCard('pre', 'scanning', 'Scanning your message…');
