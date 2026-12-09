@@ -297,7 +297,6 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
     <div class="ucf" id="ucf">
       <details class="ucf-grp"><summary>Vertical <span class="ucf-c" id="ucf-cv"></span></summary><div class="ucf-opts" id="ucf-v"></div></details>
       <details class="ucf-grp"><summary>Type <span class="ucf-c" id="ucf-ct"></span></summary><div class="ucf-opts" id="ucf-t"></div></details>
-      <details class="ucf-grp"><summary>Guardrail <span class="ucf-c" id="ucf-cg"></span></summary><div class="ucf-opts" id="ucf-g"></div></details>
       <div class="ucf-foot"><span class="ucf-n" id="ucf-n"></span><button type="button" id="ucf-x" hidden>Reset</button></div>
     </div>
     <div class="scroll"><div id="verticals"></div></div>
@@ -983,10 +982,10 @@ const VERTICALS = [
 const BADGE_LABEL = { run: 'Stress', cmp: 'Compare', lnk: 'Link' };
 
 // ── Use-case filter ──────────────────────────────────────────────────────────
-// Filters the Industry Use Cases list by text, vertical, type, guardrail and "runnable on this Hub". Everything is derived
+// Filters the Industry Use Cases list by vertical and type. Everything is derived
 // from the scenarios themselves (pack items and the built-in ones), so a new scenario shows up in the lists by itself.
-const ucf = { v: new Set(), t: new Set(), g: new Set() };       // ticked boxes: within a list "or", between lists "and"
-const ucActive = () => !!(ucf.v.size || ucf.t.size || ucf.g.size);
+const ucf = { v: new Set(), t: new Set() };       // ticked boxes: within a list "or", between lists "and"
+const ucActive = () => !!(ucf.v.size || ucf.t.size);
 function facetsOf(v, it) {
   if (it.pack) {
     const type = CAT_LABEL[it.category] || it.category;
@@ -999,7 +998,7 @@ function facetsOf(v, it) {
 }
 function ucMatch(v, it) {
   const f = facetsOf(v, it);
-  return (!ucf.v.size || ucf.v.has(v.id)) && (!ucf.t.size || ucf.t.has(f.type)) && (!ucf.g.size || f.tags.some(x => ucf.g.has(x)));
+  return (!ucf.v.size || ucf.v.has(v.id)) && (!ucf.t.size || ucf.t.has(f.type));
 }
 function drawUcFilter() {
   const items = VERTICALS.flatMap(v => v.groups.flatMap(g => g.items.map(it => [v, facetsOf(v, it)])));
@@ -1007,9 +1006,8 @@ function drawUcFilter() {
   const lists = {
     v: VERTICALS.map(v => [v.id, v.name.replace(/\s+—.*$/, ''), v.groups.reduce((n, g) => n + g.items.length, 0)]),
     t: [...count(items, ([, f]) => [f.type])].sort((x, y) => x[0].localeCompare(y[0])).map(([k, n]) => [k, k, n]),
-    g: [...count(items, ([, f]) => f.tags)].sort((x, y) => x[0].localeCompare(y[0])).map(([k, n]) => [k, k, n]),
   };
-  for (const k of ['v', 't', 'g']) {
+  for (const k of ['v', 't']) {
     const box = document.getElementById('ucf-' + k), key = lists[k].join('~');
     if (box.dataset.key !== key) {
       box.replaceChildren(...lists[k].map(([val, label, n]) => {
@@ -1036,7 +1034,7 @@ function drawUcFilter() {
       renderVerticals();
     });
     document.getElementById('ucf-x').addEventListener('click', () => {
-      ucf.v.clear(); ucf.t.clear(); ucf.g.clear();
+      ucf.v.clear(); ucf.t.clear();
       renderVerticals();
     });
   }
@@ -1247,8 +1245,6 @@ function tagsFor(it) {
   t.push({ c: 'type', t: CAT_LABEL[it.category] || it.category });
   const rag = it.engines.includes('rag');
   if (rag && t[0].t !== 'RAG') t.push({ c: 'on', t: 'RAG' });
-  if (it.engines.includes('pii')) t.push({ c: 'guard', t: 'PII mask' });
-  if (it.engines.includes('injection')) t.push({ c: 'guard', t: 'LLM Guard' });
   if (it.engines.includes('access_control')) t.push({ c: 'guard', t: 'Access control' });
   if (it.runs.some(r => r.policy)) t.push({ c: 'guard', t: 'Policy judge' });
   if (it.engines.includes('cache')) t.push({ c: 'guard', t: 'Redis cache' });
