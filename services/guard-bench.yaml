@@ -951,6 +951,21 @@ data:
             <b>Measured.</b> Requests per second = answers with HTTP 200 each second; latency = the time the user waited, p95; traffic = request and answer bodies; CPU = Kubernetes metrics (about every 15 s). A run stops when the nodes are too busy, when half the requests fail, or when the gateway stops answering.
           </div>
         </div>
+        <div class="card"><h2>Prisma AIRS: rate limit and sizing</h2>
+          <div class="detail note">
+            <b>The limit.</b> Set by the tenant's Monthly Billion Tokens (MBT) quota: up to 5 billion tokens = 50 requests/s and 2.5M tokens/min; each extra billion adds 5 requests/s and 0.5M tokens/min; the cap is 150 requests/s and 15M tokens/min. This tenant (1 billion) = <b>50 requests/s</b>. Measured on 09 Dec 2026: HTTP 429 "Requests per second exceeded limit" at about 47 to 49 requests/s. Short bursts can be throttled below the limit.<br><br>
+            <b>Sizing (estimates, to check on a pilot).</b><br>
+            &bull; One chat turn = 2 scans (prompt and reply), so 50 requests/s is about 25 turns/s, roughly 750 to 1,500 people active at the same moment.<br>
+            &bull; Tokens per minute can bind first: 1,000-token scans allow about 40 scans/s, 4,000-token RAG prompts only about 10.<br>
+            &bull; The monthly quota binds before the rate: 1 billion tokens is about 330,000 turns at 3,000 tokens a turn, about 11,000 a day.<br><br>
+            <b>Recommendations.</b><br>
+            &bull; Size the quota from the real tokens per turn measured on a pilot, not from requests per second.<br>
+            &bull; Keep the local guardrails (LLM Guard, Presidio) first and send AIRS only what needs it, for example prompts only on low-risk routes.<br>
+            &bull; Today a 429 blocks the user's request (block on error): add retries with backoff, or decide between blocking and letting through.<br>
+            &bull; The limit is per tenant: every hub, region, app and bench test shares it. Do not stress AIRS above about 40 requests/s.<br>
+            &bull; To raise it: buy tokens, then open a Palo Alto support case with the limit to change (requests or tokens) and the detection services in use. Above 150 requests/s: contact Support.
+          </div>
+        </div>
         <div class="card" id="verdictCard" hidden><h2>Reading the result</h2><div id="verdict"></div></div>
       </aside>
     </div>
