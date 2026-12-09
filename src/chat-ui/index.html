@@ -106,6 +106,7 @@ button.nav{font-family:inherit;background:none;border:0;padding:0;cursor:pointer
 .g-name{font-size:.78rem;font-weight:700}
 .g-tool{font-size:.66rem;color:var(--text3);margin-bottom:.2rem}
 .g-detail{font-size:.72rem;color:var(--text2);line-height:1.4;overflow-wrap:anywhere}
+.g-detail a{color:var(--red);font-weight:600;text-decoration:none}.g-detail a:hover{text-decoration:underline}
 .pill{font-size:.58rem;font-weight:800;padding:.14rem .46rem;border-radius:20px;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}
 .pill.idle{background:#edeff3;color:#6b7280}
 .pill.scanning{background:var(--amber-b);color:#7b5d00;animation:pulse 1.1s ease-in-out infinite}
@@ -630,7 +631,7 @@ async function send() {
         const reply = /^response/i.test(em), d = (data.error.provider_specific_fields || {}).error || {};
         const found = Object.entries(reply ? d.response_detected || {} : d.prompt_detected || {}).filter(([, v]) => v === true).map(([k]) => k);
         if (caller) setCard('access', 'clean', 'Allowed.');
-        setCard('airs', 'detected', `🔴 ${reply ? 'Reply' : 'Prompt'} blocked: <b>${esc(pa[1])}</b>${found.length ? '<br>' + found.map(esc).join(', ') : ''}${d.scan_id ? '<br>scan ' + esc(d.scan_id) : ''}`);
+        setCard('airs', 'detected', `🔴 ${reply ? 'Reply' : 'Prompt'} blocked: <b>${esc(pa[1])}</b>${found.length ? '<br>' + found.map(esc).join(', ') : ''}${d.scan_id ? '<br>scan ' + esc(d.scan_id) : ''}<br><a href="https://stratacloudmanager.paloaltonetworks.com" target="_blank" rel="noopener">Open in Strata Cloud Manager ↗</a>`);
         if (reply) setCard('guard', 'clean', 'Passed.'); else skipped(['guard', 'pre', 'policy']);
       }
       else if (pj) { if (caller) setCard('access', 'clean', 'Allowed.'); setCard('guard', 'clean', 'Passed.'); setCard('policy', 'detected', `🔴 <b>${esc(pj[1])}</b><br>${esc(pj[2])}<br>audit ${esc(pj[3])}`); }
