@@ -29,7 +29,10 @@ button.nav{font-family:inherit;background:none;border:0;padding:0;cursor:pointer
 .dash[open] summary{color:var(--red)}
 .dash-menu{position:absolute;z-index:20;top:calc(100% + .45rem);left:0;min-width:15rem;background:#fff;border:1px solid var(--border);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.14);padding:.3rem 0}
 .dash-menu a{display:block;padding:.45rem .9rem;color:#2d3748;text-decoration:none;font-size:.85rem;font-weight:600;white-space:nowrap}
-.dash-menu a:hover{background:#f3f4f8;color:var(--red)}
+.dash-menu a:hover,.dash-menu button:hover{background:#f3f4f8;color:var(--red)}
+.dash-menu button{display:block;width:100%;text-align:left;border:0;background:none;font-family:inherit;padding:.45rem .9rem;color:#2d3748;font-size:.85rem;font-weight:600;cursor:pointer}
+.dash-off{display:block;padding:.45rem .9rem;font-size:.85rem;font-style:italic;color:#9aa3b5;cursor:default}
+#bench-menu.active summary{color:var(--red)}
 .grow{flex:1}
 .who{font-size:.8rem;color:#5b6478;display:flex;align-items:center;gap:.45rem;white-space:nowrap}
 .sdot{width:9px;height:9px;border-radius:50%;background:#9aa0ac;display:inline-block}
@@ -45,6 +48,7 @@ button.nav{font-family:inherit;background:none;border:0;padding:0;cursor:pointer
 .bar label{font-size:.86rem;font-weight:700;margin-left:.35rem;white-space:nowrap}
 .bar select,.bar input{font-family:inherit;font-size:.7rem;font-weight:400;border-radius:20px;border:1px solid rgba(255,255,255,.32);background:rgba(255,255,255,.14);color:#fff;padding:.2rem .35rem;max-width:155px}
 .bar select option{color:#1d1d1d}
+.bar select option:disabled{font-style:italic}
 .bar input::placeholder{color:rgba(255,255,255,.65)}
 
 /* test target */
@@ -276,7 +280,16 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
       <a href="https://stratacloudmanager.paloaltonetworks.com" target="_blank" rel="noopener" title="Prisma AIRS profiles and scan logs">Palo Alto Strata Cloud Manager</a>
     </div>
   </details>
-  <button class="nav tab" type="button" data-tab="bench">Guardrail Bench</button>
+  <details class="dash" id="bench-menu">
+    <summary class="nav">Benchmark</summary>
+    <div class="dash-menu">
+      <button type="button" data-bench="guardrails">Guardrails</button>
+      <span class="dash-off">Gateways</span>
+      <span class="dash-off">Models</span>
+      <span class="dash-off">RAG</span>
+      <span class="dash-off">Memory</span>
+    </div>
+  </details>
   <span class="grow"></span>
   <span class="who"><span class="sdot" id="dot"></span><span id="status">Checking...</span></span>
   <span class="who" id="who" hidden>Signed in as <b id="user-name"></b></span>
@@ -1466,20 +1479,22 @@ function renderChecks(run, res) {
 // diagram studio/hubs/<id>.json).
 const TARGETS = [
   { key: 'region',  label: 'Region hub',    options: [['par', 'Paris', true], ['fra', 'Frankfurt'], ['lon', 'London'], ['was', 'Washington DC'], ['sin', 'Singapore']] },
-  { key: 'gateway', label: 'AI Gateway',    options: [['litellm', 'LiteLLM', true], ['portkey', 'Portkey'], ['panw', 'Palo Alto AI Gateway NE'], ['iterate', 'iterate.ai (AgentWatch)'], ['zenlayer', 'Zenlayer']] },
-  { key: 'guard',   label: 'AI Guardrails', options: [['llmguard', 'LLM Guard + Presidio', true], ['airs', 'Prisma AIRS', true], ['f5', 'F5 AI Guardrails']] },
+  { key: 'gateway', label: 'AI Gateway',    options: [['litellm', 'LiteLLM (BYOI NE)', true], ['portkey', 'Portkey'], ['panw', 'Palo Alto AI Gateway (NE)'], ['iterate', 'iterate.ai (AgentWatch)'], ['zenlayer', 'Zenlayer']] },
+  { key: 'guard',   label: 'AI Guardrails', options: [['airs', 'Prisma AIRS', true], ['llmguard', 'LLM Guard + Presidio', true], ['f5', 'F5 AI Guardrails']] },
   { key: 'obs',     label: 'Observability', options: [['langfuse', 'Langfuse', true], ['grafana', 'Grafana + InfluxDB']] },
 ];
 const target = Object.fromEntries(TARGETS.map(t => [t.key, t.options.find(o => o[2])[0]]));
 function drawTargets() {              // all are lists in the toolbar: gateway, guardrails, observability left of Model; regional hub at the right
   const list = t => `<label for="pick-${t.key}">${t.label}</label><select id="pick-${t.key}" data-key="${t.key}">` +
     t.options.filter(o => o[2]).map(([id, name]) => `<option value="${id}"${target[t.key] === id ? ' selected' : ''}>${name}</option>`).join('') +
-    '<optgroup label="Not available yet">' + t.options.filter(o => !o[2]).map(([id, name]) => `<option value="${id}" disabled>${name}</option>`).join('') + '</optgroup></select>';
+    (t.options.some(o => !o[2]) ? '<option disabled>Not available yet</option>' : '') + t.options.filter(o => !o[2]).map(([id, name]) => `<option value="${id}" disabled>${name}</option>`).join('') + '</select>';
   const [region, ...lists] = TARGETS;
   document.getElementById('pickers').innerHTML = lists.map(list).join('');
   document.getElementById('targets').innerHTML = list(region);
+  document.getElementById('card-airs').hidden = target.guard !== 'airs';
   document.querySelectorAll('#pickers select, #targets select').forEach(e => { e.onchange = () => {
     target[e.dataset.key] = e.value;
+    if (e.dataset.key === 'guard') document.getElementById('card-airs').hidden = e.value !== 'airs';
     if (e.dataset.key === 'obs') document.getElementById('obs-aux').textContent = e.options[e.selectedIndex].text;
     if (!document.getElementById('tab-studio').hidden) showStudio();
   }; });
@@ -1606,9 +1621,7 @@ const LATER_PROVIDERS = ['Amazon Bedrock', 'OpenAI', 'Together.ai'];
 function drawModels(ids) {
   modelEl.innerHTML = '';
   ids.forEach(i => modelEl.add(new Option(MODEL_LABELS[i] || i, i)));
-  const g = document.createElement('optgroup'); g.label = 'Not available yet';
-  LATER_PROVIDERS.forEach(n => { const o = new Option(n, n); o.disabled = true; g.appendChild(o); });
-  modelEl.appendChild(g);
+  [['Not available yet'], ...LATER_PROVIDERS.map(n => [n])].forEach(([n]) => { const o = new Option(n, n); o.disabled = true; modelEl.add(o); });   // flat, so the names stay left aligned
 }
 drawModels(['llm-pool']);
 function syncCrumb() { document.getElementById('crumbModel').textContent = modelEl.value; }
@@ -1630,17 +1643,23 @@ document.getElementById('new-chat').onclick = () => { welcome(); clearScenario()
 keyEl.addEventListener('change', () => { try { sessionStorage.setItem('dai_key', keyEl.value); } catch {} connect(); });
 modelEl.addEventListener('change', syncCrumb);
 document.querySelectorAll('.card-h').forEach(h => h.addEventListener('click', () => h.parentElement.classList.toggle('closed')));
-const dash = document.getElementById('dash');       // Dashboards menu: closes on a click elsewhere, on Escape and after a choice
-document.addEventListener('click', e => { if (!dash.contains(e.target)) dash.open = false; });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') dash.open = false; });
-dash.addEventListener('click', e => { if (e.target.closest('a')) dash.open = false; });
+const menus = [...document.querySelectorAll('details.dash')];       // Dashboards and Benchmark menus: close on a click elsewhere, on Escape and after a choice
+document.addEventListener('click', e => menus.forEach(m => { if (!m.contains(e.target)) m.open = false; }));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') menus.forEach(m => { m.open = false; }); });
+menus.forEach(m => m.addEventListener('click', e => { if (e.target.closest('a, button')) m.open = false; }));
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
   document.querySelectorAll('.tab').forEach(x => { x.classList.toggle('active', x === t); if (x === t) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
   ['chat', 'rag', 'studio', 'bench'].forEach(n => { document.getElementById('tab-' + n).hidden = n !== t.dataset.tab; });
+  document.getElementById('bench-menu').classList.remove('active');
   if (t.dataset.tab === 'studio') showStudio();
   if (t.dataset.tab === 'rag') loadKbs();
-  if (t.dataset.tab === 'bench') { const f = document.getElementById('bench'); if (!f.getAttribute('src')) f.setAttribute('src', f.dataset.src); }   // loaded on first use
 }));
+document.querySelector('[data-bench="guardrails"]').addEventListener('click', () => {      // Benchmark > Guardrails: the Guardrail Bench service, loaded on first use
+  document.querySelectorAll('.tab').forEach(x => { x.classList.remove('active'); x.removeAttribute('aria-current'); });
+  ['chat', 'rag', 'studio', 'bench'].forEach(n => { document.getElementById('tab-' + n).hidden = n !== 'bench'; });
+  document.getElementById('bench-menu').classList.add('active');
+  const f = document.getElementById('bench'); if (!f.getAttribute('src')) f.setAttribute('src', f.dataset.src);
+});
 try { keyEl.value = sessionStorage.getItem('dai_key') || ''; } catch {}
 fetch('config.json').then(r => r.ok ? r.json() : {}).catch(() => ({})).then(c => {
   if (c.fqdn) document.getElementById('nav-langfuse').href = 'https://langfuse.' + c.fqdn + '/project/ai-gateway';   // the project Day 0 creates; without a name: SSH tunnel

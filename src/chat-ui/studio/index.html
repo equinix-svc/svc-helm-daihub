@@ -23,6 +23,7 @@ html,body{height:100%;overflow:hidden;background:#fff;font-family:Arial,Helvetic
 [data-k]{cursor:pointer}
 .dim [data-k]{opacity:.35}
 .dim [data-k].hot{opacity:1}
+.dim [data-k].hot>circle{stroke:#e91c24;stroke-width:2.2}
 .dim [data-k].hot>rect{stroke:#e91c24;stroke-width:2.2}
 </style>
 </head>
@@ -113,21 +114,26 @@ function draw(d) {
       box(p, px, py, w, 17, { rx: 8.5 });
       text(p, px + w / 2, py + 12, name, { size: 9.5, fill: C.ink });
     });
-    if (i) arrow(`M${x - GAP - 15} 696H${x + 14}`, true);
   });
 
+  // Equinix Fabric: a circle under the nodes; every node is linked to it (not to the other nodes)
+  const R = 105, fy = 738 + 70 + R;
+  d.nodes.forEach((_, i) => {
+    const sx = X[i] + W / 2, dx = sx - mid, dy = 738 - fy, len = Math.hypot(dx, dy);
+    arrow(`M${sx} 738L${(mid + dx / len * (R + 2)).toFixed(1)} ${(fy + dy / len * (R + 2)).toFixed(1)}`, true);
+  });
   g = part('fabric', d.fabric.title, d.fabric.about);
-  box(g, 40, 754, total - 80, 62, { fill: '#faf7fc', stroke: C.line });
-  mk('image', { href: '../equinix-logo.svg', x: 56, y: 770, width: 112, height: 30 }, g);
-  text(g, mid, 773, d.fabric.title, { size: 12, bold: true, fill: C.ink });
-  d.fabric.lines.forEach((l, i) => text(g, mid, 790 + i * 15, l, { size: 10 }));
+  mk('circle', { cx: mid, cy: fy, r: R, fill: '#faf7fc', stroke: C.line, 'stroke-width': 1.4 }, g);
+  mk('image', { href: '../equinix-logo.svg', x: mid - 42, y: fy - 88, width: 84, height: 24 }, g);
+  d.fabric.label.forEach((l, i) => text(g, mid, fy - 48 + i * 14, l, { size: 12, bold: true, fill: C.ink }));
+  d.fabric.lines.forEach((l, i) => text(g, mid, fy - 14 + i * 13.5, l, { size: 9.5 }));
   g = part('models', d.models.title, d.models.about);
-  box(g, mid - 200, 830, 400, 52, { stroke: C.line, dash: true });
-  text(g, mid, 847, d.models.title, { size: 11.5, bold: true, fill: C.ink });
+  box(g, mid - 200, fy + R + 28, 400, 52, { stroke: C.line, dash: true });
+  text(g, mid, fy + R + 45, d.models.title, { size: 11.5, bold: true, fill: C.ink });
   const row = d.models.pills.map(p => width(p, 9.5) + 18);
   let px = mid - (row.reduce((a, b) => a + b, 0) + 6 * (row.length - 1)) / 2;
-  d.models.pills.forEach((p, i) => { box(g, px, 856, row[i], 17, { rx: 8.5, fill: C.gateway, stroke: C.gateway }); text(g, px + row[i] / 2, 868, p, { size: 9.5, fill: '#fff', bold: true }); px += row[i] + 6; });
-  return { w: total, h: 892 };
+  d.models.pills.forEach((p, i) => { box(g, px, fy + R + 54, row[i], 17, { rx: 8.5, fill: C.gateway, stroke: C.gateway }); text(g, px + row[i] / 2, fy + R + 66, p, { size: 9.5, fill: '#fff', bold: true }); px += row[i] + 6; });
+  return { w: total, h: fy + R + 90 };
 }
 
 // ── selection, pan and zoom ─────────────────────────────────────────────────

@@ -257,10 +257,17 @@
  "fabric": {
   "title": "Private Equinix Fabric Layer 2",
   "lines": [
-   "etcd · Kubernetes API · pod network · volume replication: none of this is reachable from the internet",
-   "one stable API address (kube-vip), held by one server at a time"
+   "etcd · Kubernetes API",
+   "pod network · volume copies",
+   "not reachable from the internet",
+   "one stable API address",
+   "(kube-vip), on one server at a time"
   ],
-  "about": "EVPLAN network between the three nodes."
+  "about": "EVPLAN network between the three nodes.",
+  "label": [
+   "Private Equinix Fabric",
+   "Layer 2"
+  ]
  },
  "models": {
   "title": "Model APIs, over Internet Access",
