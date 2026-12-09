@@ -973,10 +973,12 @@ data:
     document.querySelectorAll("[data-engine]").forEach(b => b.onclick = () => setEngine(b.dataset.engine));
 
     // ---------------------------------------------------------------- saved runs
+    const RUN_NAME = { analyzer: "Presidio analyzer", anonymizer: "Presidio anonymizer", guard_prompt: "LLM Guard prompt", guard_secrets: "LLM Guard secrets", airs_prompt: "Prisma AIRS" };
+    const runTargets = ts => ts.length <= 2 ? ts.map(t => RUN_NAME[t] || t).join(" + ") : ts.length + " guardrails";      // names in the run list; a count when there are many
     const fmtDate = ms => new Date(ms).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
     function describe(r) {
       const u = r.workers_start === r.workers_end ? r.workers_start : r.workers_start + " to " + r.workers_end;
-      return `${fmtDate(r.started * 1000)} · ${u} ${plural(r.workers_end)} · ${r.targets.length} guardrail${r.targets.length === 1 ? "" : "s"}${r.engine ? " · " + (ENGINE_LABEL[r.engine] || r.engine) : ""} · ${r.state}`;
+      return `${fmtDate(r.started * 1000)} · ${u} ${plural(r.workers_end)} · ${runTargets(r.targets)}${r.engine ? " · " + (ENGINE_LABEL[r.engine] || r.engine) : ""} · ${r.state}`;
     }
     async function loadRuns() {
       try { runs = (await (await fetch(API + "runs", { cache: "no-store" })).json()).runs || []; } catch (e) { return; }
