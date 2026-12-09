@@ -276,6 +276,7 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
       <a href="https://stratacloudmanager.paloaltonetworks.com" target="_blank" rel="noopener" title="Prisma AIRS profiles and scan logs">Palo Alto Strata Cloud Manager</a>
     </div>
   </details>
+  <button class="nav tab" type="button" data-tab="bench">Guardrail Bench</button>
   <span class="grow"></span>
   <span class="who"><span class="sdot" id="dot"></span><span id="status">Checking...</span></span>
   <span class="who" id="who" hidden>Signed in as <b id="user-name"></b></span>
@@ -424,6 +425,10 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
 
 <div class="studio" id="tab-studio" hidden>
   <iframe id="studio" title="Design Studio: the targeted hub" data-src="studio/"></iframe>
+</div>
+
+<div class="studio" id="tab-bench" hidden>
+  <iframe id="bench" title="Guardrail Bench" data-src="/guardrails/"></iframe>
 </div>
 
 <script>
@@ -1631,9 +1636,10 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') dash.open = 
 dash.addEventListener('click', e => { if (e.target.closest('a')) dash.open = false; });
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
   document.querySelectorAll('.tab').forEach(x => { x.classList.toggle('active', x === t); if (x === t) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
-  ['chat', 'rag', 'studio'].forEach(n => { document.getElementById('tab-' + n).hidden = n !== t.dataset.tab; });
+  ['chat', 'rag', 'studio', 'bench'].forEach(n => { document.getElementById('tab-' + n).hidden = n !== t.dataset.tab; });
   if (t.dataset.tab === 'studio') showStudio();
   if (t.dataset.tab === 'rag') loadKbs();
+  if (t.dataset.tab === 'bench') { const f = document.getElementById('bench'); if (!f.getAttribute('src')) f.setAttribute('src', f.dataset.src); }   // loaded on first use
 }));
 try { keyEl.value = sessionStorage.getItem('dai_key') || ''; } catch {}
 fetch('config.json').then(r => r.ok ? r.json() : {}).catch(() => ({})).then(c => {
