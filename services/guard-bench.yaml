@@ -951,7 +951,7 @@ data:
     function loadParams(p) {            // puts the settings of a saved run back in the form: ticked guardrails, engine and every slider
       if (!p) return;
       document.querySelectorAll("#targets input").forEach((c, i) => { const id = cfg.targets[i].id; sel[id] = (p.targets || []).includes(id); c.checked = sel[id]; });
-      if (p.engine) setEngine(p.engine);
+      if (p.engine || (p.targets || []).some(t => t.startsWith("guard"))) setEngine(p.engine || "pytorch");     // runs saved before the engine choice had no engine: they ran PyTorch
       for (const k of Object.keys(SLIDERS)) if (p[k] != null) $(k).value = p[k];
       refreshTotal();
     }
