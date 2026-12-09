@@ -294,7 +294,7 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
   <span class="who"><span class="sdot" id="dot"></span><span id="status">Checking...</span></span>
   <span class="who" id="who" hidden>Signed in as <b id="user-name"></b></span>
 </header>
-<div class="bar">
+<div class="bar" id="chatbar">
   <button class="pbtn solid" id="new-chat" type="button">✦ New chat</button>
   <span id="pickers"></span>
   <label for="model">Model</label><select id="model"><option value="llm-pool">llm-pool (Groq + Gemini)</option></select>
@@ -1487,7 +1487,7 @@ const target = Object.fromEntries(TARGETS.map(t => [t.key, t.options.find(o => o
 function drawTargets() {              // all are lists in the toolbar: gateway, guardrails, observability left of Model; regional hub at the right
   const list = t => `<label for="pick-${t.key}">${t.label}</label><select id="pick-${t.key}" data-key="${t.key}">` +
     t.options.filter(o => o[2]).map(([id, name]) => `<option value="${id}"${target[t.key] === id ? ' selected' : ''}>${name}</option>`).join('') +
-    (t.options.some(o => !o[2]) ? '<option disabled>Not available yet</option>' : '') + t.options.filter(o => !o[2]).map(([id, name]) => `<option value="${id}" disabled>${name}</option>`).join('') + '</select>';
+    t.options.filter(o => !o[2]).map(([id, name]) => `<option value="${id}" disabled>${name}</option>`).join('') + '</select>';
   const [region, ...lists] = TARGETS;
   document.getElementById('pickers').innerHTML = lists.map(list).join('');
   document.getElementById('targets').innerHTML = list(region);
@@ -1621,7 +1621,7 @@ const LATER_PROVIDERS = ['Amazon Bedrock', 'OpenAI', 'Together.ai'];
 function drawModels(ids) {
   modelEl.innerHTML = '';
   ids.forEach(i => modelEl.add(new Option(MODEL_LABELS[i] || i, i)));
-  [['Not available yet'], ...LATER_PROVIDERS.map(n => [n])].forEach(([n]) => { const o = new Option(n, n); o.disabled = true; modelEl.add(o); });   // flat, so the names stay left aligned
+  LATER_PROVIDERS.forEach(n => { const o = new Option(n, n); o.disabled = true; modelEl.add(o); });   // flat, so the names stay left aligned
 }
 drawModels(['llm-pool']);
 function syncCrumb() { document.getElementById('crumbModel').textContent = modelEl.value; }
@@ -1651,6 +1651,7 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () =>
   document.querySelectorAll('.tab').forEach(x => { x.classList.toggle('active', x === t); if (x === t) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
   ['chat', 'rag', 'studio', 'bench'].forEach(n => { document.getElementById('tab-' + n).hidden = n !== t.dataset.tab; });
   document.getElementById('bench-menu').classList.remove('active');
+  document.getElementById('chatbar').hidden = t.dataset.tab !== 'chat';       // the toolbar only means something in Chat
   if (t.dataset.tab === 'studio') showStudio();
   if (t.dataset.tab === 'rag') loadKbs();
 }));
@@ -1658,6 +1659,7 @@ document.querySelector('[data-bench="guardrails"]').addEventListener('click', ()
   document.querySelectorAll('.tab').forEach(x => { x.classList.remove('active'); x.removeAttribute('aria-current'); });
   ['chat', 'rag', 'studio', 'bench'].forEach(n => { document.getElementById('tab-' + n).hidden = n !== 'bench'; });
   document.getElementById('bench-menu').classList.add('active');
+  document.getElementById('chatbar').hidden = true;
   const f = document.getElementById('bench'); if (!f.getAttribute('src')) f.setAttribute('src', f.dataset.src);
 });
 try { keyEl.value = sessionStorage.getItem('dai_key') || ''; } catch {}
