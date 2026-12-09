@@ -182,14 +182,15 @@ textarea#msg:focus{border-color:var(--plum)}
 .tg.guard{background:var(--amber-l);border-color:var(--amber-b);color:#7b5d00}
 .tg.warn{background:var(--red-l);border-color:var(--red-b);color:#9b2c2c}
 .tg.stress{background:var(--lilac);border-color:var(--lilac-b);color:var(--plum)}
-.ucf{margin:.6rem .85rem 0;display:flex;flex-direction:column;gap:.35rem}
-.ucf input[type=search],.ucf select{font-family:inherit;font-size:.7rem;font-weight:400;border:1px solid var(--border);border-radius:var(--radius);background:#fff;padding:.28rem .4rem;color:var(--text);min-width:0}
-.ucf input[type=search]{width:100%}
-.ucf-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.35rem}
-.ucf-foot{display:flex;align-items:center;gap:.6rem;font-size:.66rem;color:var(--text2)}
-.ucf-foot label{display:flex;align-items:center;gap:.25rem;cursor:pointer}
-.ucf-n{margin-left:auto;color:var(--text3)}
-.ucf-foot button{font-family:inherit;font-size:.66rem;font-weight:700;color:var(--red);background:none;border:0;cursor:pointer;padding:0}
+.ucf{margin:.6rem .85rem 0;display:flex;flex-direction:column;gap:.3rem}
+.ucf input[type=search]{width:100%;font-family:inherit;font-size:.7rem;font-weight:400;border:1px solid var(--border);border-radius:var(--radius);background:#fff;padding:.28rem .4rem;color:var(--text)}
+.ucf-grp>summary{cursor:pointer;font-size:.66rem;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.04em;user-select:none}
+.ucf-c{font-weight:700;color:var(--plum);text-transform:none;letter-spacing:0}
+.ucf-opts{display:flex;flex-wrap:wrap;gap:.15rem .7rem;padding:.25rem 0 .1rem}
+.ucf-opts label{display:flex;align-items:center;gap:.25rem;font-size:.7rem;font-weight:400;color:var(--text);cursor:pointer;white-space:nowrap}
+.ucf-opts label i{font-style:normal;color:var(--text3);font-size:.62rem}
+.ucf-foot{display:flex;align-items:center;gap:.6rem;font-size:.66rem;color:var(--text3)}
+.ucf-foot button{margin-left:auto;font-family:inherit;font-size:.66rem;font-weight:700;color:var(--red);background:none;border:0;cursor:pointer;padding:0}
 .vert-err{font-size:.66rem;color:#9b2c2c;background:var(--red-l);border:1px solid var(--red-b);border-radius:var(--radius);padding:.3rem .5rem;margin:.3rem 0}
 
 /* scenario note above the input */
@@ -292,16 +293,10 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
     <div class="info">Pick a scenario to load its prompt. All data in the scenarios is synthetic.</div>
     <div class="ucf" id="ucf">
       <input id="ucf-q" type="search" placeholder="Search use cases…" aria-label="Search use cases" autocomplete="off">
-      <div class="ucf-row">
-        <select id="ucf-v" aria-label="Vertical"></select>
-        <select id="ucf-t" aria-label="Type"></select>
-        <select id="ucf-g" aria-label="Guardrail"></select>
-      </div>
-      <div class="ucf-row ucf-foot">
-        <label><input id="ucf-r" type="checkbox"> Runnable on this Hub</label>
-        <span class="ucf-n" id="ucf-n"></span>
-        <button type="button" id="ucf-x" hidden>Reset</button>
-      </div>
+      <details class="ucf-grp"><summary>Vertical <span class="ucf-c" id="ucf-cv"></span></summary><div class="ucf-opts" id="ucf-v"></div></details>
+      <details class="ucf-grp"><summary>Type <span class="ucf-c" id="ucf-ct"></span></summary><div class="ucf-opts" id="ucf-t"></div></details>
+      <details class="ucf-grp"><summary>Guardrail <span class="ucf-c" id="ucf-cg"></span></summary><div class="ucf-opts" id="ucf-g"></div></details>
+      <div class="ucf-foot"><span class="ucf-n" id="ucf-n"></span><button type="button" id="ucf-x" hidden>Reset</button></div>
     </div>
     <div class="scroll"><div id="verticals"></div></div>
   </aside>
@@ -981,52 +976,62 @@ const BADGE_LABEL = { run: 'Stress', cmp: 'Compare', lnk: 'Link' };
 // ── Use-case filter ──────────────────────────────────────────────────────────
 // Filters the Industry Use Cases list by text, vertical, type, guardrail and "runnable on this Hub". Everything is derived
 // from the scenarios themselves (pack items and the built-in ones), so a new scenario shows up in the lists by itself.
-const ucf = { q: '', v: '', t: '', g: '', r: false };
-const ucActive = () => !!(ucf.q || ucf.v || ucf.t || ucf.g || ucf.r);
+const ucf = { q: '', v: new Set(), t: new Set(), g: new Set() };       // ticked boxes: within a list "or", between lists "and"
+const ucActive = () => !!(ucf.q || ucf.v.size || ucf.t.size || ucf.g.size);
 function facetsOf(v, it) {
   if (it.pack) {
-    const tags = tagsFor(it).filter(x => x.c === 'guard' || x.c === 'on').map(x => x.t);
-    const ready = !(it.missingFiles.length || needsSemanticGuard(it) || it.runs.some(r => r.guardrailsOff) || it.compareModels);
     const type = CAT_LABEL[it.category] || it.category;
-    return { type, tags, ready, text: `${it.t} ${it.desc} ${v.name} ${type} ${tags.join(' ')}` };
+    const tags = tagsFor(it).filter(x => x.c === 'guard' || x.c === 'on').map(x => x.t);
+    return { type, tags, text: `${it.t} ${it.desc} ${v.name} ${type} ${tags.join(' ')}` };
   }
   const tags = [it.rag && 'RAG', it.policy && 'Policy judge'].filter(Boolean);
   const type = it.rag ? 'RAG' : it.policy ? 'Policy' : it.badge ? BADGE_LABEL[it.badge] : 'Prompt';
-  return { type, tags, ready: !it.needs, text: `${it.t} ${it.s || ''} ${v.name} ${type} ${tags.join(' ')}` };
+  return { type, tags, text: `${it.t} ${it.s || ''} ${v.name} ${type} ${tags.join(' ')}` };
 }
 function ucMatch(v, it) {
   const f = facetsOf(v, it);
-  return (!ucf.v || v.id === ucf.v) && (!ucf.t || f.type === ucf.t) && (!ucf.g || f.tags.includes(ucf.g)) &&
-         (!ucf.r || f.ready) && (!ucf.q || ucf.q.toLowerCase().split(/\s+/).every(w => f.text.toLowerCase().includes(w)));
+  return (!ucf.v.size || ucf.v.has(v.id)) && (!ucf.t.size || ucf.t.has(f.type)) && (!ucf.g.size || f.tags.some(x => ucf.g.has(x))) &&
+         (!ucf.q || ucf.q.toLowerCase().split(/\s+/).every(w => f.text.toLowerCase().includes(w)));
 }
 function drawUcFilter() {
   const items = VERTICALS.flatMap(v => v.groups.flatMap(g => g.items.map(it => [v, facetsOf(v, it)])));
-  const uniq = a => [...new Set(a)].sort((x, y) => x.localeCompare(y));
-  const fill = (id, all, opts) => {
-    const e = document.getElementById(id), key = opts.map(o => o.join('|')).join('~');
-    if (e.dataset.key !== key) {
-      e.replaceChildren(new Option(all, ''), ...opts.map(([val, label]) => new Option(label, val)));
-      e.dataset.key = key;
-    }
-    e.value = ucf[id.slice(-1)];
+  const count = (list, get) => list.reduce((m, x) => { get(x).forEach(k => m.set(k, (m.get(k) || 0) + 1)); return m; }, new Map());
+  const lists = {
+    v: VERTICALS.map(v => [v.id, v.name.replace(/\s+—.*$/, ''), v.groups.reduce((n, g) => n + g.items.length, 0)]),
+    t: [...count(items, ([, f]) => [f.type])].sort((x, y) => x[0].localeCompare(y[0])).map(([k, n]) => [k, k, n]),
+    g: [...count(items, ([, f]) => f.tags)].sort((x, y) => x[0].localeCompare(y[0])).map(([k, n]) => [k, k, n]),
   };
-  fill('ucf-v', 'Vertical', VERTICALS.map(v => [v.id, v.name.replace(/\s+—.*$/, '')]));
-  fill('ucf-t', 'Type', uniq(items.map(([, f]) => f.type)).map(x => [x, x]));
-  fill('ucf-g', 'Guardrail', uniq(items.flatMap(([, f]) => f.tags)).map(x => [x, x]));
-  const shown = items.length;
+  for (const k of ['v', 't', 'g']) {
+    const box = document.getElementById('ucf-' + k), key = lists[k].join('~');
+    if (box.dataset.key !== key) {
+      box.replaceChildren(...lists[k].map(([val, label, n]) => {
+        const l = document.createElement('label'), c = document.createElement('input');
+        c.type = 'checkbox'; c.value = val; c.dataset.k = k;
+        l.append(c, document.createTextNode(label + ' '), Object.assign(document.createElement('i'), { textContent: n }));
+        return l;
+      }));
+      box.dataset.key = key;
+    }
+    box.querySelectorAll('input').forEach(c => { c.checked = ucf[k].has(c.value); });
+    document.getElementById('ucf-c' + k).textContent = ucf[k].size ? `(${ucf[k].size})` : '';
+  }
   const n = VERTICALS.reduce((c, v) => c + v.groups.reduce((m, g) => m + g.items.filter(it => ucMatch(v, it)).length, 0), 0);
-  document.getElementById('ucf-n').textContent = `${n} of ${shown}`;
+  document.getElementById('ucf-n').textContent = `${n} of ${items.length} use cases`;
   document.getElementById('ucf-x').hidden = !ucActive();
   const root = document.getElementById('ucf');
   if (!root.dataset.bound) {
     root.dataset.bound = '1';
-    const upd = () => { ucf.q = document.getElementById('ucf-q').value.trim(); renderVerticals(); };
-    document.getElementById('ucf-q').addEventListener('input', upd);
-    [['ucf-v', 'v'], ['ucf-t', 't'], ['ucf-g', 'g']].forEach(([id, k]) => document.getElementById(id).addEventListener('change', e => { ucf[k] = e.target.value; renderVerticals(); }));
-    document.getElementById('ucf-r').addEventListener('change', e => { ucf.r = e.target.checked; renderVerticals(); });
+    document.getElementById('ucf-q').addEventListener('input', e => { ucf.q = e.target.value.trim(); renderVerticals(); });
+    root.addEventListener('change', e => {
+      const c = e.target.closest('input[data-k]');
+      if (!c) return;
+      ucf[c.dataset.k][c.checked ? 'add' : 'delete'](c.value);
+      renderVerticals();
+    });
     document.getElementById('ucf-x').addEventListener('click', () => {
-      Object.assign(ucf, { q: '', v: '', t: '', g: '', r: false });
-      document.getElementById('ucf-q').value = ''; document.getElementById('ucf-r').checked = false; renderVerticals();
+      ucf.q = ''; ucf.v.clear(); ucf.t.clear(); ucf.g.clear();
+      document.getElementById('ucf-q').value = '';
+      renderVerticals();
     });
   }
 }
