@@ -50,6 +50,11 @@ data:
         "guard": os.environ.get("GUARD_URL", "http://llm-guard:8000"),
     }
     GATEWAY = os.environ.get("GATEWAY_URL", "http://ai-litellm:4000")
+    # Palo Alto Prisma AIRS (cloud API, same key, endpoint and security profile as the LiteLLM guardrail)
+    AIRS_KEY = os.environ.get("PANW_PRISMA_AIRS_API_KEY", "")
+    AIRS_PROFILE = os.environ.get("PANW_PRISMA_AIRS_PROFILE", "SVC-SEC-profile-EU-ALL")
+    SERVICES["airs"] = os.environ.get("PANW_PRISMA_AIRS_API_BASE") or "https://service-de.api.aisecurity.paloaltonetworks.com"
+    AIRS_MAX_USERS = 8      # a commercial cloud service with its own rate limit: never more than this many requests at once
 
     # id, label, service, path, health path
     TARGETS = [
@@ -57,6 +62,7 @@ data:
         ("anonymizer", "Presidio anonymizer (no model)", "anonymizer", "/anonymize", "/health"),
         ("guard_prompt", "ProtectAI prompt-injection (DeBERTa)", "guard", "/scan/prompt", "/healthz"),
         ("guard_secrets", "secrets (detect-secrets)", "guard", "/scan/secrets", "/healthz"),
+        ("airs_prompt", "Palo Alto Prisma AIRS: prompt scan (cloud)", "airs", "/v1/scan/sync/request", None),   # no health path: the cloud API has none
     ]
     ENGINES = ('pytorch', 'onnx', 'onnx-int8')    # LLM Guard prompt-injection engines the bench can ask for (X-Engine header)
     ENGINE_LABEL = {'pytorch': 'PyTorch', 'onnx': 'ONNX', 'onnx-int8': 'ONNX-int8'}
@@ -255,9 +261,12 @@ data:
             _, _, svc, path, _ = next(t for t in TARGETS if t[0] == tid)
             u = urllib.parse.urlparse(SERVICES[svc])
             conn, rng = None, random.Random(idx * 7919 + hash(tid) % 1000)
+            headers = {"Content-Type": "application/json", "X-Engine": self.p.get("engine", "pytorch")}
+            if svc == "airs":
+                headers = {"Content-Type": "application/json", "x-pan-token": AIRS_KEY}
             pool = self.pool_inputs[tid]
             while not self.stop.is_set():
-                if idx >= self.current[tid]:
+                if idx >= min(self.current[tid], AIRS_MAX_USERS if svc == "airs" else 1000):
                     time.sleep(0.05)
                     continue
                 body = json.dumps(rng.choice(pool)).encode()
@@ -266,8 +275,9 @@ data:
                     reused = conn is not None
                     try:
                         if conn is None:
-                            conn = http.client.HTTPConnection(u.hostname, u.port, timeout=REQUEST_TIMEOUT)
-                        conn.request("POST", path, body, {"Content-Type": "application/json", "X-Engine": self.p.get("engine", "pytorch")})
+                            cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+                            conn = cls(u.hostname, u.port, timeout=REQUEST_TIMEOUT)
+                        conn.request("POST", path, body, headers)
                         resp = conn.getresponse()
                         resp.read()
                         ok = resp.status == 200
@@ -445,7 +455,7 @@ data:
             p = self.p
             try:
                 rng = random.Random(42)
-                kinds = {"analyzer": "pii", "anonymizer": "pii", "guard_prompt": "inject", "guard_secrets": "secret"}
+                kinds = {"analyzer": "pii", "anonymizer": "pii", "guard_prompt": "inject", "guard_secrets": "secret", "airs_prompt": "inject"}
                 texts = {k: [make_text(rng, p["text_len"], p["sensitive_pct"], k) for _ in range(300)] for k in ("pii", "inject", "secret")}
                 for tid in p["targets"]:
                     if tid == "anonymizer":      # the anonymizer needs analyzer output: made once, before the clock starts
@@ -458,6 +468,10 @@ data:
                         self.pool_inputs[tid] = inputs
                     elif tid == "analyzer":
                         self.pool_inputs[tid] = [{"text": t, "language": "en"} for t in texts["pii"]]
+                    elif tid == "airs_prompt":
+                        self.pool_inputs[tid] = [{"tr_id": f"bench-{i}", "ai_profile": {"profile_name": AIRS_PROFILE},
+                                                  "metadata": {"app_name": "DAI-Hub-guardrail-bench", "ai_model": "bench"},
+                                                  "contents": [{"prompt": t}]} for i, t in enumerate(texts["inject"])]
                     else:
                         self.pool_inputs[tid] = [{"text": t} for t in texts[kinds[tid]]]
             except Exception as e:
@@ -638,6 +652,10 @@ data:
                 down = []
                 for t in TARGETS:
                     if t[0] in targets:
+                        if t[2] == "airs":
+                            if not AIRS_KEY:
+                                down.append(t[1] + " (no API key in this pod)")
+                            continue
                         try:
                             urllib.request.urlopen(SERVICES[t[2]] + t[4], timeout=3).read()
                         except Exception:
@@ -901,9 +919,9 @@ data:
     </div>
     <script>
     "use strict";
-    const COLORS = { analyzer: "#8fe6ff", anonymizer: "#3fc380", guard_prompt: "#f7941d", guard_secrets: "#5aa9ff", guard: "#f7941d" };
-    const TH = { analyzer: "Analyz.", anonymizer: "Anon.", guard_prompt: "Prompt", guard_secrets: "Secrets", guard: "Guard" };
-    const SHORT = { guard: "LLM Guard", analyzer: "Analyzer", anonymizer: "Anonymizer", guard_prompt: "Prompt", guard_secrets: "Secrets" };
+    const COLORS = { analyzer: "#8fe6ff", anonymizer: "#3fc380", guard_prompt: "#f7941d", guard_secrets: "#5aa9ff", airs_prompt: "#e91c24", guard: "#f7941d" };
+    const TH = { analyzer: "Analyz.", anonymizer: "Anon.", guard_prompt: "Prompt", guard_secrets: "Secrets", airs_prompt: "AIRS", guard: "Guard" };
+    const SHORT = { guard: "LLM Guard", analyzer: "Analyzer", anonymizer: "Anonymizer", guard_prompt: "Prompt", guard_secrets: "Secrets", airs_prompt: "Prisma AIRS" };
     const col = id => COLORS[id];
     const $ = id => document.getElementById(id);
     const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1080,7 +1098,7 @@ data:
     const podColor = (el, k) => { const l = POD_COLORS[el]; return l ? l[(k - 1) % l.length] : col(el); };
     const NODE_COLORS = ["#b794f4", "#ffd166", "#4dd0c4", "#ff8fa3", "#9aa5b1"];
     const nodeShort = n => { const h = (n || "?").replace(/\..*$/, ""), m = h.match(/(\d+)$/); return m ? "node " + (+m[1]) : h; };
-    const ELOF = { analyzer: "analyzer", anonymizer: "anonymizer", guard_prompt: "guard", guard_secrets: "guard" };
+    const ELOF = { analyzer: "analyzer", anonymizer: "anonymizer", guard_prompt: "guard", guard_secrets: "guard", airs_prompt: "airs" };
     const wantedEls = () => new Set(((D && D.params && D.params.targets) || Object.keys(ELOF)).map(t => ELOF[t]));   // guardrails of the run
     // "<guardrail> - node X"; the pod number is added only when a node runs two copies of one guardrail
     const podLabel = (m, k, list) => `${SHORT[m.el] || m.el} - ${nodeShort(m.node)}` + (list && list.filter(([, x]) => x.el === m.el && x.node === m.node).length > 1 ? `/pod ${k}` : "");
@@ -1265,9 +1283,6 @@ data:
         b.firstChild.onchange = e => { sel[t.id] = e.target.checked; refreshTotal(); };
         T.appendChild(b);
       });
-      const soon = document.createElement("label"); soon.className = "soon"; soon.title = "Not available yet";
-      soon.innerHTML = '<input type="checkbox" data-soon disabled><i></i>Palo Alto Prisma AIRS <em>coming soon</em>';
-      T.appendChild(soon);
       for (const [id, lim] of Object.entries(SLIDERS)) {
         const el = $(id), l = cfg.limits[lim];
         el.min = l[0]; el.max = l[1]; el.value = cfg.defaults[id];
@@ -1343,6 +1358,9 @@ spec:
             - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
             - { name: BASE_PATH, value: /guardrails }
             - { name: DATA_DIR, value: /data/runs }
+            - { name: PANW_PRISMA_AIRS_PROFILE, value: SVC-SEC-profile-EU-ALL }
+            - { name: PANW_PRISMA_AIRS_API_KEY, valueFrom: { secretKeyRef: { name: litellm-env, key: PANW_PRISMA_AIRS_API_KEY, optional: true } } }
+            - { name: PANW_PRISMA_AIRS_API_BASE, valueFrom: { secretKeyRef: { name: litellm-env, key: PANW_PRISMA_AIRS_API_BASE, optional: true } } }
           ports: [{ containerPort: 8080 }]
           readinessProbe: { httpGet: { path: /guardrails/api/config, port: 8080 }, periodSeconds: 10 }
           resources: { requests: { cpu: 20m, memory: 48Mi }, limits: { cpu: "1", memory: 192Mi } }

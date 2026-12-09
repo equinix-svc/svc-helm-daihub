@@ -37,6 +37,11 @@ SERVICES = {
     "guard": os.environ.get("GUARD_URL", "http://llm-guard:8000"),
 }
 GATEWAY = os.environ.get("GATEWAY_URL", "http://ai-litellm:4000")
+# Palo Alto Prisma AIRS (cloud API, same key, endpoint and security profile as the LiteLLM guardrail)
+AIRS_KEY = os.environ.get("PANW_PRISMA_AIRS_API_KEY", "")
+AIRS_PROFILE = os.environ.get("PANW_PRISMA_AIRS_PROFILE", "SVC-SEC-profile-EU-ALL")
+SERVICES["airs"] = os.environ.get("PANW_PRISMA_AIRS_API_BASE") or "https://service-de.api.aisecurity.paloaltonetworks.com"
+AIRS_MAX_USERS = 8      # a commercial cloud service with its own rate limit: never more than this many requests at once
 
 # id, label, service, path, health path
 TARGETS = [
@@ -44,6 +49,7 @@ TARGETS = [
     ("anonymizer", "Presidio anonymizer (no model)", "anonymizer", "/anonymize", "/health"),
     ("guard_prompt", "ProtectAI prompt-injection (DeBERTa)", "guard", "/scan/prompt", "/healthz"),
     ("guard_secrets", "secrets (detect-secrets)", "guard", "/scan/secrets", "/healthz"),
+    ("airs_prompt", "Palo Alto Prisma AIRS: prompt scan (cloud)", "airs", "/v1/scan/sync/request", None),   # no health path: the cloud API has none
 ]
 ENGINES = ('pytorch', 'onnx', 'onnx-int8')    # LLM Guard prompt-injection engines the bench can ask for (X-Engine header)
 ENGINE_LABEL = {'pytorch': 'PyTorch', 'onnx': 'ONNX', 'onnx-int8': 'ONNX-int8'}
@@ -242,9 +248,12 @@ class Run:
         _, _, svc, path, _ = next(t for t in TARGETS if t[0] == tid)
         u = urllib.parse.urlparse(SERVICES[svc])
         conn, rng = None, random.Random(idx * 7919 + hash(tid) % 1000)
+        headers = {"Content-Type": "application/json", "X-Engine": self.p.get("engine", "pytorch")}
+        if tid == "airs_prompt":
+            headers = {"Content-Type": "application/json", "x-pan-token": AIRS_KEY}
         pool = self.pool_inputs[tid]
         while not self.stop.is_set():
-            if idx >= self.current[tid]:
+            if idx >= min(self.current[tid], AIRS_MAX_USERS if tid == "airs_prompt" else 1000):
                 time.sleep(0.05)
                 continue
             body = json.dumps(rng.choice(pool)).encode()
@@ -253,8 +262,9 @@ class Run:
                 reused = conn is not None
                 try:
                     if conn is None:
-                        conn = http.client.HTTPConnection(u.hostname, u.port, timeout=REQUEST_TIMEOUT)
-                    conn.request("POST", path, body, {"Content-Type": "application/json", "X-Engine": self.p.get("engine", "pytorch")})
+                        cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+                        conn = cls(u.hostname, u.port, timeout=REQUEST_TIMEOUT)
+                    conn.request("POST", path, body, headers)
                     resp = conn.getresponse()
                     resp.read()
                     ok = resp.status == 200
@@ -432,7 +442,7 @@ class Run:
         p = self.p
         try:
             rng = random.Random(42)
-            kinds = {"analyzer": "pii", "anonymizer": "pii", "guard_prompt": "inject", "guard_secrets": "secret"}
+            kinds = {"analyzer": "pii", "anonymizer": "pii", "guard_prompt": "inject", "guard_secrets": "secret", "airs_prompt": "inject"}
             texts = {k: [make_text(rng, p["text_len"], p["sensitive_pct"], k) for _ in range(300)] for k in ("pii", "inject", "secret")}
             for tid in p["targets"]:
                 if tid == "anonymizer":      # the anonymizer needs analyzer output: made once, before the clock starts
@@ -445,6 +455,10 @@ class Run:
                     self.pool_inputs[tid] = inputs
                 elif tid == "analyzer":
                     self.pool_inputs[tid] = [{"text": t, "language": "en"} for t in texts["pii"]]
+                elif tid == "airs_prompt":
+                    self.pool_inputs[tid] = [{"tr_id": f"bench-{i}", "ai_profile": {"profile_name": AIRS_PROFILE},
+                                              "metadata": {"app_name": "DAI-Hub-guardrail-bench", "ai_model": "bench"},
+                                              "contents": [{"prompt": t}]} for i, t in enumerate(texts["inject"])]
                 else:
                     self.pool_inputs[tid] = [{"text": t} for t in texts[kinds[tid]]]
         except Exception as e:
@@ -625,6 +639,10 @@ class Bench:
             down = []
             for t in TARGETS:
                 if t[0] in targets:
+                    if t[2] == "airs":
+                        if not AIRS_KEY:
+                            down.append(t[1] + " (no API key in this pod)")
+                        continue
                     try:
                         urllib.request.urlopen(SERVICES[t[2]] + t[4], timeout=3).read()
                     except Exception:

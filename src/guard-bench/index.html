@@ -160,9 +160,9 @@
 </div>
 <script>
 "use strict";
-const COLORS = { analyzer: "#8fe6ff", anonymizer: "#3fc380", guard_prompt: "#f7941d", guard_secrets: "#5aa9ff", guard: "#f7941d" };
-const TH = { analyzer: "Analyz.", anonymizer: "Anon.", guard_prompt: "Prompt", guard_secrets: "Secrets", guard: "Guard" };
-const SHORT = { guard: "LLM Guard", analyzer: "Analyzer", anonymizer: "Anonymizer", guard_prompt: "Prompt", guard_secrets: "Secrets" };
+const COLORS = { analyzer: "#8fe6ff", anonymizer: "#3fc380", guard_prompt: "#f7941d", guard_secrets: "#5aa9ff", airs_prompt: "#e91c24", guard: "#f7941d" };
+const TH = { analyzer: "Analyz.", anonymizer: "Anon.", guard_prompt: "Prompt", guard_secrets: "Secrets", airs_prompt: "AIRS", guard: "Guard" };
+const SHORT = { guard: "LLM Guard", analyzer: "Analyzer", anonymizer: "Anonymizer", guard_prompt: "Prompt", guard_secrets: "Secrets", airs_prompt: "Prisma AIRS" };
 const col = id => COLORS[id];
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -339,7 +339,7 @@ const POD_COLORS = { analyzer: ["#8fe6ff", "#3d8fd1", "#c5f3ff"], anonymizer: ["
 const podColor = (el, k) => { const l = POD_COLORS[el]; return l ? l[(k - 1) % l.length] : col(el); };
 const NODE_COLORS = ["#b794f4", "#ffd166", "#4dd0c4", "#ff8fa3", "#9aa5b1"];
 const nodeShort = n => { const h = (n || "?").replace(/\..*$/, ""), m = h.match(/(\d+)$/); return m ? "node " + (+m[1]) : h; };
-const ELOF = { analyzer: "analyzer", anonymizer: "anonymizer", guard_prompt: "guard", guard_secrets: "guard" };
+const ELOF = { analyzer: "analyzer", anonymizer: "anonymizer", guard_prompt: "guard", guard_secrets: "guard", airs_prompt: "airs" };
 const wantedEls = () => new Set(((D && D.params && D.params.targets) || Object.keys(ELOF)).map(t => ELOF[t]));   // guardrails of the run
 // "<guardrail> - node X"; the pod number is added only when a node runs two copies of one guardrail
 const podLabel = (m, k, list) => `${SHORT[m.el] || m.el} - ${nodeShort(m.node)}` + (list && list.filter(([, x]) => x.el === m.el && x.node === m.node).length > 1 ? `/pod ${k}` : "");
@@ -524,9 +524,6 @@ async function init() {
     b.firstChild.onchange = e => { sel[t.id] = e.target.checked; refreshTotal(); };
     T.appendChild(b);
   });
-  const soon = document.createElement("label"); soon.className = "soon"; soon.title = "Not available yet";
-  soon.innerHTML = '<input type="checkbox" data-soon disabled><i></i>Palo Alto Prisma AIRS <em>coming soon</em>';
-  T.appendChild(soon);
   for (const [id, lim] of Object.entries(SLIDERS)) {
     const el = $(id), l = cfg.limits[lim];
     el.min = l[0]; el.max = l[1]; el.value = cfg.defaults[id];
