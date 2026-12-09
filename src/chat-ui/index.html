@@ -186,7 +186,7 @@ textarea#msg:focus{border-color:var(--plum)}
 .ucf input[type=search]{width:100%;font-family:inherit;font-size:.7rem;font-weight:400;border:1px solid var(--border);border-radius:var(--radius);background:#fff;padding:.28rem .4rem;color:var(--text)}
 .ucf-grp>summary{cursor:pointer;font-size:.66rem;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.04em;user-select:none}
 .ucf-c{font-weight:700;color:var(--plum);text-transform:none;letter-spacing:0}
-.ucf-opts{display:flex;flex-wrap:wrap;gap:.15rem .7rem;padding:.25rem 0 .1rem}
+.ucf-opts{display:flex;flex-direction:column;gap:.2rem;padding:.25rem 0 .1rem .2rem}
 .ucf-opts label{display:flex;align-items:center;gap:.25rem;font-size:.7rem;font-weight:400;color:var(--text);cursor:pointer;white-space:nowrap}
 .ucf-opts label i{font-style:normal;color:var(--text3);font-size:.62rem}
 .ucf-foot{display:flex;align-items:center;gap:.6rem;font-size:.66rem;color:var(--text3)}
@@ -552,7 +552,7 @@ async function send() {
   const run = ctx && ctx.run ? ctx.run : null;
   const caller = run && run.context && run.context.caller;
   const policy = run ? run.policy : (scn && scn.policy) || null;
-  const forced = !!(run ? run.rag : scn && scn.rag);            // RAG scenarios use their documents in Hub shared
+  const forced = !!(run ? run.rag : scn && scn.rag);            // RAG scenarios use their documents in the shared base
   const kb = forced ? 'shared' : kbEl.value, rag = !!kb;       // kbEl: "" means no RAG
   appendMsg('user', `<pre>${esc(text)}</pre>`,
     run && scn.inlineFiles.length ? `<span class="latency-badge">📎 ${scn.inlineFiles.map(f => esc(f.path.split('/').pop())).join(', ')} inlined into the prompt</span>` : '');
@@ -647,8 +647,8 @@ async function send() {
 
       let chunks = [];
       if (rag) { try { chunks = (await post('api/kb/search', { kb, query: sendText, top_k: 3 })).chunks || []; } catch { /* sources are informational */ } }
-      const found = chunks.length ? chunks.map(c => `${esc(c.source.split('/').pop())} (${c.score})`).join(' · ') : 'RAG: nothing retrieved';
-      const sources = !rag ? '' : `<span class="latency-badge">📚 ${esc(kbLabel(kb))}: ${kb === 'mine' && ownKey ? 'not used with your own key' : found}</span>`;
+      const found = chunks.length ? chunks.map(c => `${esc(c.source.split('/').pop())} (${c.score})`).join(' · ') : 'nothing retrieved';
+      const sources = !rag ? '' : `<span class="latency-badge">📚 RAG · ${esc(kbLabel(kb))}: ${kb === 'mine' && ownKey ? 'not used with your own key' : found}</span>`;
       appendMsg('assistant', `<pre>${esc(content)}</pre>`, `<span class="backend-badge">⚡ ${esc(backend)}</span><span class="latency-badge">⏱ ${latencyStr}</span>${sources}`);
 
       const pdec = (r.headers.get('x-policy-decision') || '').match(/^(\w+); rule=([\w-]+); audit=([\w-]+)/);   // policy-judge guardrail
@@ -1485,7 +1485,7 @@ function showStudio() {
 // Rights are enforced by rag-service from the browser login; the page only shows what it is told.
 const kbEl = document.getElementById('kb');
 let kbTab = 'shared';                     // base shown in the RAG tab
-let kbInfo = { kbs: [{ id: 'shared', label: 'Hub shared' }], limits: {} };
+let kbInfo = { kbs: [{ id: 'shared', label: 'shared' }], limits: {} };
 const kbLabel = id => (kbInfo.kbs.find(k => k.id === id) || { label: id }).label;
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
 async function kbCall(path, body) {

@@ -40,7 +40,7 @@ MINE_TTL = int(float(os.environ.get("RAG_MINE_TTL_HOURS", "24")) * 3600)
 
 # id -> (label, Qdrant collection)
 KBS = {
-    "shared": ("Hub shared", SHARED_COLLECTION),
+    "shared": ("shared", SHARED_COLLECTION),
     "network-media": ("Network & Media", "kb-network-media"),
     "fsi": ("Banking & Insurance", "kb-fsi"),
     "hightech": ("High Tech", "kb-hightech"),

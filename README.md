@@ -17,7 +17,7 @@ Helm values, manifests, scripts and Day 0 templates of the Equinix Distributed A
 
 | Base | Read | Write |
 |---|---|---|
-| Hub shared, Network & Media, Banking & Insurance, High Tech, Public Service | every signed-in user | logins listed in ConfigMap `rag-admins` |
+| shared, Network & Media, Banking & Insurance, High Tech, Public Service | every signed-in user | logins listed in ConfigMap `rag-admins` |
 | My documents | its owner, with the page's demo key | its owner; documents expire after 24 hours |
 
 | Rule | Value |
