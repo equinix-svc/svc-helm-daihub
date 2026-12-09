@@ -182,6 +182,14 @@ textarea#msg:focus{border-color:var(--plum)}
 .tg.guard{background:var(--amber-l);border-color:var(--amber-b);color:#7b5d00}
 .tg.warn{background:var(--red-l);border-color:var(--red-b);color:#9b2c2c}
 .tg.stress{background:var(--lilac);border-color:var(--lilac-b);color:var(--plum)}
+.ucf{margin:.6rem .85rem 0;display:flex;flex-direction:column;gap:.35rem}
+.ucf input[type=search],.ucf select{font-family:inherit;font-size:.7rem;font-weight:400;border:1px solid var(--border);border-radius:var(--radius);background:#fff;padding:.28rem .4rem;color:var(--text);min-width:0}
+.ucf input[type=search]{width:100%}
+.ucf-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.35rem}
+.ucf-foot{display:flex;align-items:center;gap:.6rem;font-size:.66rem;color:var(--text2)}
+.ucf-foot label{display:flex;align-items:center;gap:.25rem;cursor:pointer}
+.ucf-n{margin-left:auto;color:var(--text3)}
+.ucf-foot button{font-family:inherit;font-size:.66rem;font-weight:700;color:var(--red);background:none;border:0;cursor:pointer;padding:0}
 .vert-err{font-size:.66rem;color:#9b2c2c;background:var(--red-l);border:1px solid var(--red-b);border-radius:var(--radius);padding:.3rem .5rem;margin:.3rem 0}
 
 /* scenario note above the input */
@@ -229,7 +237,8 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
 .chk-card{border:1px solid var(--border);border-radius:var(--radius);background:#fff;padding:.6rem .8rem;max-width:100%}
 .chk-hdr{display:flex;align-items:center;gap:.5rem;font-size:.75rem;font-weight:700;margin-bottom:.35rem;flex-wrap:wrap}
 .chk-badge{font-size:.6rem;font-weight:800;padding:.1rem .45rem;border-radius:3px}
-.chk-badge.pass{background:var(--green-b);color:#276749}.chk-badge.fail{background:var(--red-b);color:#9b2c2c}.chk-badge.info{background:var(--amber-b);color:#7b5d00}
+.chk-badge.pass{background:#fefcbf;color:#744210}.chk-badge.fail{background:var(--red-b);color:#9b2c2c}.chk-badge.info{background:#e2e8f0;color:#4a5568}
+.chk-verdict{font-size:.62rem;font-weight:800;padding:.1rem .5rem;border-radius:3px;color:#fff;letter-spacing:.02em}.chk-verdict.ok{background:#2f855a}.chk-verdict.bad{background:#c53030}
 .chk-list{list-style:none;display:flex;flex-direction:column;gap:.18rem;font-size:.7rem;color:var(--text2)}
 .chk-list li{display:flex;gap:.4rem}.chk-s{width:1.1rem;flex-shrink:0;text-align:center;font-weight:800}
 .chk-list .pass .chk-s{color:#276749}.chk-list .fail .chk-s{color:#9b2c2c}.chk-list .info .chk-s,.chk-list .na .chk-s{color:#7b5d00}
@@ -281,6 +290,19 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
   <aside class="card">
     <div class="card-h"><h2>Industry Use Cases</h2></div>
     <div class="info">Pick a scenario to load its prompt. All data in the scenarios is synthetic.</div>
+    <div class="ucf" id="ucf">
+      <input id="ucf-q" type="search" placeholder="Search use cases…" aria-label="Search use cases" autocomplete="off">
+      <div class="ucf-row">
+        <select id="ucf-v" aria-label="Vertical"></select>
+        <select id="ucf-t" aria-label="Type"></select>
+        <select id="ucf-g" aria-label="Guardrail"></select>
+      </div>
+      <div class="ucf-row ucf-foot">
+        <label><input id="ucf-r" type="checkbox"> Runnable on this Hub</label>
+        <span class="ucf-n" id="ucf-n"></span>
+        <button type="button" id="ucf-x" hidden>Reset</button>
+      </div>
+    </div>
     <div class="scroll"><div id="verticals"></div></div>
   </aside>
   <aside class="card">
@@ -956,14 +978,70 @@ const VERTICALS = [
 
 const BADGE_LABEL = { run: 'Stress', cmp: 'Compare', lnk: 'Link' };
 
+// ── Use-case filter ──────────────────────────────────────────────────────────
+// Filters the Industry Use Cases list by text, vertical, type, guardrail and "runnable on this Hub". Everything is derived
+// from the scenarios themselves (pack items and the built-in ones), so a new scenario shows up in the lists by itself.
+const ucf = { q: '', v: '', t: '', g: '', r: false };
+const ucActive = () => !!(ucf.q || ucf.v || ucf.t || ucf.g || ucf.r);
+function facetsOf(v, it) {
+  if (it.pack) {
+    const tags = tagsFor(it).filter(x => x.c === 'guard' || x.c === 'on').map(x => x.t);
+    const ready = !(it.missingFiles.length || needsSemanticGuard(it) || it.runs.some(r => r.guardrailsOff) || it.compareModels);
+    const type = CAT_LABEL[it.category] || it.category;
+    return { type, tags, ready, text: `${it.t} ${it.desc} ${v.name} ${type} ${tags.join(' ')}` };
+  }
+  const tags = [it.rag && 'RAG', it.policy && 'Policy judge'].filter(Boolean);
+  const type = it.rag ? 'RAG' : it.policy ? 'Policy' : it.badge ? BADGE_LABEL[it.badge] : 'Prompt';
+  return { type, tags, ready: !it.needs, text: `${it.t} ${it.s || ''} ${v.name} ${type} ${tags.join(' ')}` };
+}
+function ucMatch(v, it) {
+  const f = facetsOf(v, it);
+  return (!ucf.v || v.id === ucf.v) && (!ucf.t || f.type === ucf.t) && (!ucf.g || f.tags.includes(ucf.g)) &&
+         (!ucf.r || f.ready) && (!ucf.q || ucf.q.toLowerCase().split(/\s+/).every(w => f.text.toLowerCase().includes(w)));
+}
+function drawUcFilter() {
+  const items = VERTICALS.flatMap(v => v.groups.flatMap(g => g.items.map(it => [v, facetsOf(v, it)])));
+  const uniq = a => [...new Set(a)].sort((x, y) => x.localeCompare(y));
+  const fill = (id, all, opts) => {
+    const e = document.getElementById(id), key = opts.map(o => o.join('|')).join('~');
+    if (e.dataset.key !== key) {
+      e.replaceChildren(new Option(all, ''), ...opts.map(([val, label]) => new Option(label, val)));
+      e.dataset.key = key;
+    }
+    e.value = ucf[id.slice(-1)];
+  };
+  fill('ucf-v', 'Vertical', VERTICALS.map(v => [v.id, v.name.replace(/\s+—.*$/, '')]));
+  fill('ucf-t', 'Type', uniq(items.map(([, f]) => f.type)).map(x => [x, x]));
+  fill('ucf-g', 'Guardrail', uniq(items.flatMap(([, f]) => f.tags)).map(x => [x, x]));
+  const shown = items.length;
+  const n = VERTICALS.reduce((c, v) => c + v.groups.reduce((m, g) => m + g.items.filter(it => ucMatch(v, it)).length, 0), 0);
+  document.getElementById('ucf-n').textContent = `${n} of ${shown}`;
+  document.getElementById('ucf-x').hidden = !ucActive();
+  const root = document.getElementById('ucf');
+  if (!root.dataset.bound) {
+    root.dataset.bound = '1';
+    const upd = () => { ucf.q = document.getElementById('ucf-q').value.trim(); renderVerticals(); };
+    document.getElementById('ucf-q').addEventListener('input', upd);
+    [['ucf-v', 'v'], ['ucf-t', 't'], ['ucf-g', 'g']].forEach(([id, k]) => document.getElementById(id).addEventListener('change', e => { ucf[k] = e.target.value; renderVerticals(); }));
+    document.getElementById('ucf-r').addEventListener('change', e => { ucf.r = e.target.checked; renderVerticals(); });
+    document.getElementById('ucf-x').addEventListener('click', () => {
+      Object.assign(ucf, { q: '', v: '', t: '', g: '', r: false });
+      document.getElementById('ucf-q').value = ''; document.getElementById('ucf-r').checked = false; renderVerticals();
+    });
+  }
+}
+
 function renderVerticals() {
   const root = document.getElementById('verticals');
   const open = new Set([...root.querySelectorAll('details[open]')].map(d => d.id));
   root.innerHTML = VERTICALS.map((v, vi) => {
-    const count = v.groups.reduce((n, g) => n + g.items.length, 0);
+    const total = v.groups.reduce((n, g) => n + g.items.length, 0);
+    const count = v.groups.reduce((n, g) => n + g.items.filter(it => ucMatch(v, it)).length, 0);
+    if (!count) return '';
     const body = v.groups.map((g, gi) =>
-      (g.label ? `<div class="vert-sub">${esc(g.label)}</div>` : '') +
+      (g.label && g.items.some(it => ucMatch(v, it)) ? `<div class="vert-sub">${esc(g.label)}</div>` : '') +
       g.items.map((it, ii) => {
+        if (!ucMatch(v, it)) return '';
         if (it.pack) {
           return `<button class="uc-item" data-v="${vi}" data-g="${gi}" data-i="${ii}">` +
                  `<span class="uc-ico">${it.i}</span><span class="uc-txt"><span class="uc-t">${esc(it.t)}</span>` +
@@ -977,10 +1055,12 @@ function renderVerticals() {
                `<span class="uc-ico">${it.i}</span><span class="uc-txt"><span class="uc-t">${it.t}</span>` +
                `<span class="uc-s">${it.s || ''}</span></span>${badge}</button>`;
       }).join('')).join('');
-    return `<details class="vert" id="vert-${v.id}"${open.has('vert-' + v.id) ? ' open' : ''}><summary>${v.icon} ${v.name}<span class="vert-count">${count}</span></summary>` +
+    return `<details class="vert" id="vert-${v.id}"${open.has('vert-' + v.id) || ucActive() ? ' open' : ''}><summary>${v.icon} ${v.name}<span class="vert-count">${ucActive() ? count + '/' + total : count}</span></summary>` +
            `<div class="vert-body">${body}</div></details>`;
   }).join('');
 
+  if (!root.innerHTML.trim()) root.innerHTML = '<div class="vert-err">No use case matches these filters.</div>';
+  drawUcFilter();
   if (PACK_ERR && !VERTICALS.some(v => v.pack || (v.groups[0] && v.groups[0].items[0] && v.groups[0].items[0].pack))) {
     root.insertAdjacentHTML('afterbegin', `<div class="vert-err">Network &amp; Media: scenario pack unavailable (${esc(PACK_ERR)})</div>`);
   }
@@ -1357,8 +1437,12 @@ function renderChecks(run, res) {
   const cls = f ? 'fail' : (p ? 'pass' : 'info');
   const label = f ? `${f} FAIL · ${p}/${tot} pass` : (p ? `PASS ${p}/${tot}` : 'REVIEW');
   const icon = { pass: '✓', fail: '✗', info: 'ℹ', na: '–' };
+  // The yellow badge says how many of the scenario's expectations matched; the verdict says what the gateway did (green = request let through, red = stopped).
+  const vText = { allowed: 'ALLOWED', masked: 'ALLOWED (MASKED)', blocked: 'BLOCKED', redirected: 'REDIRECTED', error: 'ERROR' };
+  const vCls = res.verdict === 'allowed' || res.verdict === 'masked' ? 'ok' : 'bad';
+  const verdict = res.verdict ? `<span class="chk-verdict ${vCls}">${vText[res.verdict] || esc(String(res.verdict).toUpperCase())}</span>` : '';
   appendMsg('assistant',
-    `<div class="chk-card"><div class="chk-hdr">Scenario check — ${esc(run.label)} <span class="chk-badge ${cls}">${label}</span></div>` +
+    `<div class="chk-card"><div class="chk-hdr">Scenario check — ${esc(run.label)} ${verdict} <span class="chk-badge ${cls}">${label}</span></div>` +
     `<ul class="chk-list">${checks.map(c => `<li class="${c.s}"><span class="chk-s">${icon[c.s]}</span><span>${esc(c.t)}${c.d ? ` <span class="chk-d">— ${esc(c.d)}</span>` : ''}</span></li>`).join('')}</ul>` +
     (run.expected.notes ? `<div class="chk-note">${esc(run.expected.notes)}</div>` : '') + '</div>');
 }
