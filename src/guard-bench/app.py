@@ -76,6 +76,22 @@ def clamp(value, key, default):
         return default
 
 
+def read_net():
+    """(bytes received, bytes sent) by this pod on every interface but the loopback, from /proc/net/dev: the whole network use of the
+    bench (TCP, TLS and HTTP headers included), whatever the guardrail."""
+    rx = tx = 0
+    try:
+        with open("/proc/net/dev") as f:
+            for line in list(f)[2:]:
+                name, data = line.split(":", 1)
+                if name.strip() != "lo":
+                    cols = data.split()
+                    rx, tx = rx + int(cols[0]), tx + int(cols[8])
+    except Exception:
+        pass
+    return rx, tx
+
+
 def avg(values):
     return round(sum(values) / len(values)) if values else None
 
@@ -226,6 +242,7 @@ class Run:
         self.step_pods = {t[0]: {} for t in TARGETS}        # requests answered per pod in the current stage (only for services that name the pod)
         self.nb = {t[0]: {} for t in TARGETS}               # second -> payload bytes sent + received (request and response bodies)
         self.qb = {t[0]: {} for t in TARGETS}               # second -> [(client ms, scan ms, in progress, pod)] from the response headers
+        self.net = []                                       # {t, rx, tx}: KB/s of the whole bench pod (every byte on its interface)
         self.podq = []                                      # {t, pods{pod: average requests in progress}}
         self.totals = {t[0]: [0, 0] for t in TARGETS}   # ok, failed
         self.allocatable = {}
@@ -303,10 +320,15 @@ class Run:
     # --- 1 Hz: turn the second that just ended into one point per target
     def sampler(self):
         last = -1
+        net0, net_t = read_net(), time.time()
         while not self.stop.is_set():
             sec = int(self.now())
             if sec - 1 > last and sec >= 1:
                 last = sec - 1
+                net1, now = read_net(), time.time()
+                dt = max(now - net_t, 0.001)
+                self.net.append({"t": last + 1, "rx": round((net1[0] - net0[0]) / 1024 / dt, 1), "tx": round((net1[1] - net0[1]) / 1024 / dt, 1)})
+                net0, net_t = net1, now
                 with self.lock:
                     in_progress = {}
                     for tid in self.p["targets"]:
@@ -508,7 +530,7 @@ class Run:
         with self.lock:
             return {"id": self.id, "state": self.state, "reason": self.reason, "params": self.p, "t": round(self.now(), 1) if self.state != "starting" else 0,
                     "series": {k: [x for x in v if x["t"] > since] for k, v in self.series.items() if k in self.p["targets"]},
-                    "cpu": [c for c in self.cpu if c["t"] > since], "podq": [c for c in self.podq if c["t"] > since], "steps": self.steps, "step_now": getattr(self, "step_now", None),
+                    "cpu": [c for c in self.cpu if c["t"] > since], "podq": [c for c in self.podq if c["t"] > since], "net": [c for c in self.net if c["t"] > since], "steps": self.steps, "step_now": getattr(self, "step_now", None),
                     "totals": {k: {"ok": v[0], "failed": v[1]} for k, v in self.totals.items() if k in self.p["targets"]},
                     "cpu_error": getattr(self, "cpu_error", ""), "engine_note": getattr(self, "engine_note", "")}
 
@@ -530,6 +552,7 @@ def since_filter(v, since):
     out["series"] = {k: [x for x in a if x["t"] > since] for k, a in v.get("series", {}).items()}
     out["cpu"] = [c for c in v.get("cpu", []) if c["t"] > since]
     out["podq"] = [c for c in v.get("podq", []) if c["t"] > since]
+    out["net"] = [c for c in v.get("net", []) if c["t"] > since]
     return out
 
 

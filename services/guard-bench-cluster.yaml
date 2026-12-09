@@ -89,6 +89,22 @@ data:
             return default
 
 
+    def read_net():
+        """(bytes received, bytes sent) by this pod on every interface but the loopback, from /proc/net/dev: the whole network use of the
+        bench (TCP, TLS and HTTP headers included), whatever the guardrail."""
+        rx = tx = 0
+        try:
+            with open("/proc/net/dev") as f:
+                for line in list(f)[2:]:
+                    name, data = line.split(":", 1)
+                    if name.strip() != "lo":
+                        cols = data.split()
+                        rx, tx = rx + int(cols[0]), tx + int(cols[8])
+        except Exception:
+            pass
+        return rx, tx
+
+
     def avg(values):
         return round(sum(values) / len(values)) if values else None
 
@@ -239,6 +255,7 @@ data:
             self.step_pods = {t[0]: {} for t in TARGETS}        # requests answered per pod in the current stage (only for services that name the pod)
             self.nb = {t[0]: {} for t in TARGETS}               # second -> payload bytes sent + received (request and response bodies)
             self.qb = {t[0]: {} for t in TARGETS}               # second -> [(client ms, scan ms, in progress, pod)] from the response headers
+            self.net = []                                       # {t, rx, tx}: KB/s of the whole bench pod (every byte on its interface)
             self.podq = []                                      # {t, pods{pod: average requests in progress}}
             self.totals = {t[0]: [0, 0] for t in TARGETS}   # ok, failed
             self.allocatable = {}
@@ -316,10 +333,15 @@ data:
         # --- 1 Hz: turn the second that just ended into one point per target
         def sampler(self):
             last = -1
+            net0, net_t = read_net(), time.time()
             while not self.stop.is_set():
                 sec = int(self.now())
                 if sec - 1 > last and sec >= 1:
                     last = sec - 1
+                    net1, now = read_net(), time.time()
+                    dt = max(now - net_t, 0.001)
+                    self.net.append({"t": last + 1, "rx": round((net1[0] - net0[0]) / 1024 / dt, 1), "tx": round((net1[1] - net0[1]) / 1024 / dt, 1)})
+                    net0, net_t = net1, now
                     with self.lock:
                         in_progress = {}
                         for tid in self.p["targets"]:
@@ -521,7 +543,7 @@ data:
             with self.lock:
                 return {"id": self.id, "state": self.state, "reason": self.reason, "params": self.p, "t": round(self.now(), 1) if self.state != "starting" else 0,
                         "series": {k: [x for x in v if x["t"] > since] for k, v in self.series.items() if k in self.p["targets"]},
-                        "cpu": [c for c in self.cpu if c["t"] > since], "podq": [c for c in self.podq if c["t"] > since], "steps": self.steps, "step_now": getattr(self, "step_now", None),
+                        "cpu": [c for c in self.cpu if c["t"] > since], "podq": [c for c in self.podq if c["t"] > since], "net": [c for c in self.net if c["t"] > since], "steps": self.steps, "step_now": getattr(self, "step_now", None),
                         "totals": {k: {"ok": v[0], "failed": v[1]} for k, v in self.totals.items() if k in self.p["targets"]},
                         "cpu_error": getattr(self, "cpu_error", ""), "engine_note": getattr(self, "engine_note", "")}
 
@@ -543,6 +565,7 @@ data:
         out["series"] = {k: [x for x in a if x["t"] > since] for k, a in v.get("series", {}).items()}
         out["cpu"] = [c for c in v.get("cpu", []) if c["t"] > since]
         out["podq"] = [c for c in v.get("podq", []) if c["t"] > since]
+        out["net"] = [c for c in v.get("net", []) if c["t"] > since]
         return out
 
 
@@ -907,7 +930,7 @@ data:
         <div id="charts">
           <div class="cc"><div class="hd"><h3 title="How many requests each guardrail answered every second (all copies together). A curve that stops rising while users go up has reached its capacity.">Requests per second</h3></div><div class="cv"><canvas id="c_rps"></canvas></div><div class="legend" id="lg_rps"></div><div class="tip"></div></div>
           <div class="cc"><div class="hd"><h3 title="p95: 95% of the requests were faster than this value and 1 in 20 was slower. Compare it with the first stage, when nothing waits: a p95 that keeps growing while requests per second stays flat means requests are queueing.">Latency p95 (ms)</h3></div><div class="cv"><canvas id="c_p95"></canvas></div><div class="legend" id="lg_p95"></div><div class="tip"></div></div>
-          <div class="cc"><div class="hd"><h3 title="Data moved between the bench and each guardrail every second, in KB/s: the request bodies sent plus the answers received (without the TCP/TLS overhead). If this stays far below what a network link can carry while requests per second stops rising, the network is not the limit. For Prisma AIRS the traffic goes out to the Internet and back from Palo Alto's German service.">Network traffic (KB/s)</h3></div><div class="cv"><canvas id="c_net"></canvas></div><div class="legend" id="lg_net"></div><div class="tip"></div></div>
+          <div class="cc"><div class="hd"><h3 title="Network use of the bench, in KB/s. White and grey: everything the bench pod sends and receives, read from its network interface (TCP, TLS and HTTP headers included, all guardrails together). Coloured lines: the request and answer bodies of each guardrail only. Compare with the capacity of the link (1 Gbit/s is about 120,000 KB/s): if the traffic stays far below it while requests per second stops rising, the network is not the limit. Only the bench's side is measured: the pods of the guardrails and the nodes are not.">Network traffic (KB/s)</h3></div><div class="cv"><canvas id="c_net"></canvas></div><div class="legend" id="lg_net"></div><div class="tip"></div></div>
           <div class="cc"><div class="hd"><h3 title="CPU used on each node, in percent of the node (all the pods on it, not only the guardrails). The red line is the limit of the Safety card. The run stops only when every node running a tested guardrail is above it.">CPU per node (%)</h3></div><div class="cv"><canvas id="c_node"></canvas></div><div class="legend" id="lg_node"></div><div class="tip"></div></div>
           <div class="cc"><div class="hd"><h3 title="CPU used by each guardrail pod, in cores (1 core = one fully busy CPU), from the Kubernetes metrics API (refreshed about every 15 s). The node of each pod is in the name. The dashed line is the total CPU of one node: a pod cannot go above it. Each curve is one pod; the colour family shows the guardrail. If the copies of a guardrail are far apart, the load is not shared evenly.">CPU per guardrail pod</h3></div><div class="cv"><canvas id="c_cpu"></canvas></div><div class="legend" id="lg_cpu"></div><div class="tip"></div></div>
           <div class="cc" id="cwait" hidden><div class="hd"><h3 title="Waiting: the time a request spent in the network and in the queue of the pod, p95 (client time minus the scan time reported by the pod). Scan time: how long the scan itself took, p50. A waiting curve far above the scan curve means the requests queue instead of being computed.">Waiting in LLM Guard (ms)</h3></div><div class="cv"><canvas id="c_wait"></canvas></div><div class="legend" id="lg_wait"></div><div class="tip"></div></div>
@@ -1028,10 +1051,11 @@ data:
     // ---------------------------------------------------------------- data
     function merge(s) {
       if (s.state === "idle") { D = null; return; }
-      if (!D || s.id !== runId) { D = { series: {}, cpu: [], podq: [] }; runId = s.id; lastT = 0; }
+      if (!D || s.id !== runId) { D = { series: {}, cpu: [], podq: [], net: [] }; runId = s.id; lastT = 0; }
       for (const k of Object.keys(s.series || {})) { const have = D.series[k] || [], from = have.length ? have[have.length - 1].t : 0; D.series[k] = have.concat(s.series[k].filter(x => x.t > from)); }
       { const from = D.cpu.length ? D.cpu[D.cpu.length - 1].t : -1; D.cpu = D.cpu.concat((s.cpu || []).filter(x => x.t > from)); }
       { const from = D.podq.length ? D.podq[D.podq.length - 1].t : -1; D.podq = D.podq.concat((s.podq || []).filter(x => x.t > from)); }
+      { const from = D.net.length ? D.net[D.net.length - 1].t : -1; D.net = D.net.concat((s.net || []).filter(x => x.t > from)); }
       for (const k of ["state", "reason", "params", "steps", "step_now", "totals", "t", "cpu_error", "engine_note"]) D[k] = s[k];
       const t = Math.max(lastT, ...Object.values(D.series).map(a => a.length ? a[a.length - 1].t : 0), D.cpu.length ? D.cpu[D.cpu.length - 1].t : 0);
       lastT = t;
@@ -1146,6 +1170,8 @@ data:
       const tl = cfg.targets.filter(t => D ? (D.params.targets || []).includes(t.id) : true);
       const sr = tl.map(t => ({ id: t.id, label: t.label, color: col(t.id), pts: ((D && D.series[t.id]) || []).map(p => [p.t, p.rps]) }));
       const sk = tl.map(t => ({ id: t.id, label: t.label, color: col(t.id), pts: ((D && D.series[t.id]) || []).filter(p => p.kb != null).map(p => [p.t, p.kb]) }));
+      const wire = (D && D.net) || [];
+      if (wire.length) { sk.unshift({ id: "net_rx", label: "Received, whole bench pod (all traffic)", color: "#ffffff", pts: wire.map(p => [p.t, p.rx]) }, { id: "net_tx", label: "Sent, whole bench pod (all traffic)", color: "#9aa0a6", pts: wire.map(p => [p.t, p.tx]) }); }
       const sp = tl.map(t => ({ id: t.id, label: t.label, color: col(t.id), pts: ((D && D.series[t.id]) || []).filter(p => p.p95 != null).map(p => [p.t, p.p95]) }));
       const cpuS = (D && D.cpu) || [], wanted = wantedEls(), podNames = podList(cpuS.flatMap(c => Object.entries(c.pods || {}))).filter(([, m]) => wanted.has(m.el));
       const seen = {};
