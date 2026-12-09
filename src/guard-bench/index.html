@@ -214,7 +214,7 @@ function setEngine(e) { engine = e; document.querySelectorAll("[data-engine]").f
 document.querySelectorAll("[data-engine]").forEach(b => b.onclick = () => setEngine(b.dataset.engine));
 
 // ---------------------------------------------------------------- saved runs
-const fmtDate = ms => new Date(ms).toLocaleString(undefined, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+const fmtDate = ms => new Date(ms).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 function describe(r) {
   const u = r.workers_start === r.workers_end ? r.workers_start : r.workers_start + " to " + r.workers_end;
   return `${fmtDate(r.started * 1000)} · ${u} ${plural(r.workers_end)} · ${r.targets.length} guardrail${r.targets.length === 1 ? "" : "s"}${r.engine ? " · " + (ENGINE_LABEL[r.engine] || r.engine) : ""} · ${r.state}`;

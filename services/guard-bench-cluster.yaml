@@ -262,11 +262,11 @@ data:
             u = urllib.parse.urlparse(SERVICES[svc])
             conn, rng = None, random.Random(idx * 7919 + hash(tid) % 1000)
             headers = {"Content-Type": "application/json", "X-Engine": self.p.get("engine", "pytorch")}
-            if svc == "airs":
+            if tid == "airs_prompt":
                 headers = {"Content-Type": "application/json", "x-pan-token": AIRS_KEY}
             pool = self.pool_inputs[tid]
             while not self.stop.is_set():
-                if idx >= min(self.current[tid], AIRS_MAX_USERS if svc == "airs" else 1000):
+                if idx >= min(self.current[tid], AIRS_MAX_USERS if tid == "airs_prompt" else 1000):
                     time.sleep(0.05)
                     continue
                 body = json.dumps(rng.choice(pool)).encode()
@@ -973,7 +973,7 @@ data:
     document.querySelectorAll("[data-engine]").forEach(b => b.onclick = () => setEngine(b.dataset.engine));
 
     // ---------------------------------------------------------------- saved runs
-    const fmtDate = ms => new Date(ms).toLocaleString(undefined, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+    const fmtDate = ms => new Date(ms).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
     function describe(r) {
       const u = r.workers_start === r.workers_end ? r.workers_start : r.workers_start + " to " + r.workers_end;
       return `${fmtDate(r.started * 1000)} · ${u} ${plural(r.workers_end)} · ${r.targets.length} guardrail${r.targets.length === 1 ? "" : "s"}${r.engine ? " · " + (ENGINE_LABEL[r.engine] || r.engine) : ""} · ${r.state}`;
