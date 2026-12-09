@@ -80,7 +80,7 @@ spec:
             - { name: PANW_PRISMA_AIRS_API_BASE, valueFrom: { secretKeyRef: { name: litellm-env, key: PANW_PRISMA_AIRS_API_BASE, optional: true } } }
           ports: [{ containerPort: 8080 }]
           readinessProbe: { httpGet: { path: /guardrails/api/config, port: 8080 }, periodSeconds: 10 }
-          resources: { requests: { cpu: 20m, memory: 48Mi }, limits: { cpu: "1", memory: 192Mi } }
+          resources: { requests: { cpu: 20m, memory: 48Mi }, limits: { cpu: "2", memory: 512Mi } }
           securityContext:
             runAsNonRoot: true
             runAsUser: 65534

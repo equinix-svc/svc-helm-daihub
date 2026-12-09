@@ -41,7 +41,6 @@ GATEWAY = os.environ.get("GATEWAY_URL", "http://ai-litellm:4000")
 AIRS_KEY = os.environ.get("PANW_PRISMA_AIRS_API_KEY", "")
 AIRS_PROFILE = os.environ.get("PANW_PRISMA_AIRS_PROFILE", "SVC-SEC-profile-EU-ALL")
 SERVICES["airs"] = os.environ.get("PANW_PRISMA_AIRS_API_BASE") or "https://service-de.api.aisecurity.paloaltonetworks.com"
-AIRS_MAX_USERS = 8      # a commercial cloud service with its own rate limit: never more than this many requests at once
 
 # id, label, service, path, health path
 TARGETS = [
@@ -60,7 +59,7 @@ NODE_CEILING = 95   # percent: when two nodes are above this the run stops, what
 ELEMENTS = [("analyzer", "Presidio analyzer", "presidio-analyzer-"), ("anonymizer", "Presidio anonymizer", "presidio-anonymizer-"),
             ("guard", "LLM Guard", "llm-guard-")]
 
-LIMITS = {"workers": [1, 32], "steps": [1, 8], "step_seconds": [10, 60], "text_len": [50, 2000], "sensitive_pct": [0, 100],
+LIMITS = {"workers": [1, 1000], "steps": [1, 8], "step_seconds": [10, 60], "text_len": [50, 2000], "sensitive_pct": [0, 100],
           "think_ms": [0, 500], "cpu_stop_pct": [50, 95], "max_total_seconds": 480, "cooldown_seconds": 30}
 DEFAULTS = {"targets": ["guard_prompt"], "engine": "onnx", "workers_start": 1, "workers_end": 16, "steps": 4, "step_seconds": 20,
             "text_len": 400, "sensitive_pct": 15, "think_ms": 0, "cpu_stop_pct": 70}
@@ -225,6 +224,7 @@ class Run:
         self.errors = {t[0]: {} for t in TARGETS}
         self.step_lat = {t[0]: [] for t in TARGETS}
         self.step_pods = {t[0]: {} for t in TARGETS}        # requests answered per pod in the current stage (only for services that name the pod)
+        self.nb = {t[0]: {} for t in TARGETS}               # second -> payload bytes sent + received (request and response bodies)
         self.qb = {t[0]: {} for t in TARGETS}               # second -> [(client ms, scan ms, in progress, pod)] from the response headers
         self.podq = []                                      # {t, pods{pod: average requests in progress}}
         self.totals = {t[0]: [0, 0] for t in TARGETS}   # ok, failed
@@ -253,7 +253,7 @@ class Run:
             headers = {"Content-Type": "application/json", "x-pan-token": AIRS_KEY}
         pool = self.pool_inputs[tid]
         while not self.stop.is_set():
-            if idx >= min(self.current[tid], AIRS_MAX_USERS if tid == "airs_prompt" else 1000):
+            if idx >= min(self.current[tid], 1000):
                 time.sleep(0.05)
                 continue
             body = json.dumps(rng.choice(pool)).encode()
@@ -266,7 +266,7 @@ class Run:
                         conn = cls(u.hostname, u.port, timeout=REQUEST_TIMEOUT)
                     conn.request("POST", path, body, headers)
                     resp = conn.getresponse()
-                    resp.read()
+                    nbytes = len(body) + len(resp.read())
                     ok = resp.status == 200
                     who = resp.getheader("X-Served-By")
                     svc, infl = num(resp.getheader("X-Service-Ms")), num(resp.getheader("X-Inflight"))
@@ -286,6 +286,7 @@ class Run:
                 if ok:
                     b.append(ms)
                     self.step_lat[tid].append(ms)
+                    self.nb[tid][sec] = self.nb[tid].get(sec, 0) + nbytes
                     if who:
                         self.step_pods[tid][who] = self.step_pods[tid].get(who, 0) + 1
                     if svc is not None:
@@ -312,13 +313,14 @@ class Run:
                         lat = sorted(self.buckets[tid].pop(last, []))
                         err = self.errors[tid].pop(last, 0)
                         qs = self.qb[tid].pop(last, [])
+                        nbytes = self.nb[tid].pop(last, 0)
                         wait = sorted(max(0.0, ms - svc) for ms, svc, _, _ in qs)
                         scan = sorted(svc for _, svc, _, _ in qs)
                         for _, _, infl, who in qs:
                             if who and infl is not None:
                                 in_progress.setdefault(who, []).append(infl)
                         self.series[tid].append({"t": last + 1, "rps": len(lat), "p50": pct(lat, 50), "p95": pct(lat, 95),
-                                                 "err": err, "workers": self.current[tid],
+                                                 "err": err, "workers": self.current[tid], "kb": round(nbytes / 1024, 1),
                                                  "wait95": pct(wait, 95) if wait else None, "svc50": pct(scan, 50) if scan else None})
                     if in_progress:
                         self.podq.append({"t": last + 1, "pods": {k: round(sum(v) / len(v), 1) for k, v in in_progress.items()}})
@@ -440,6 +442,7 @@ class Run:
 
     def execute(self):
         p = self.p
+        threading.stack_size(512 * 1024)        # up to 1000 users = 1000 threads: a small stack each keeps the memory down
         try:
             rng = random.Random(42)
             kinds = {"analyzer": "pii", "anonymizer": "pii", "guard_prompt": "inject", "guard_secrets": "secret", "airs_prompt": "inject"}
