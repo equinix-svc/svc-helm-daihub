@@ -189,6 +189,13 @@ function refreshTotal() {
   for (const k of Object.keys(SLIDERS)) $("v_" + k).textContent = $(k).value;
   document.querySelectorAll("#presets button").forEach(b => { const v = PRESETS[b.dataset.preset]; b.classList.toggle("on", Object.keys(v).every(k => +$(k).value === v[k])); });
 }
+function loadParams(p) {            // puts the settings of a saved run back in the form: ticked guardrails, engine and every slider
+  if (!p) return;
+  document.querySelectorAll("#targets input").forEach((c, i) => { const id = cfg.targets[i].id; sel[id] = (p.targets || []).includes(id); c.checked = sel[id]; });
+  if (p.engine) setEngine(p.engine);
+  for (const k of Object.keys(SLIDERS)) if (p[k] != null) $(k).value = p[k];
+  refreshTotal();
+}
 function applyPreset(name) {
   const v = PRESETS[name];
   for (const k of Object.keys(v)) $(k).value = v[k];
@@ -233,6 +240,7 @@ async function viewRun(id) {
   try { const r = await fetch(API + "runs/" + id, { cache: "no-store" }); if (r.ok) s = await r.json(); } catch (e) {}
   if (!s) { backToLive(); return; }
   viewing = id; D = null; runId = 0; lastT = 0; merge(s);
+  loadParams(D && D.params);
   $("runsel").value = String(id);
   try { history.replaceState(null, "", "#run=" + id); } catch (e) {}
   paintAll();
@@ -522,7 +530,7 @@ async function init() {
   cfg.targets.forEach(t => {
     sel[t.id] = cfg.defaults.targets.includes(t.id);
     const b = document.createElement("label");
-    b.innerHTML = `<input type="checkbox"${sel[t.id] ? " checked" : ""}><i style="background:${col(t.id)}"></i>${esc(t.label)}`;
+    b.innerHTML = `<input type="checkbox"${sel[t.id] ? " checked" : ""}>${esc(t.label)}`;
     b.firstChild.onchange = e => { sel[t.id] = e.target.checked; refreshTotal(); };
     T.appendChild(b);
   });
