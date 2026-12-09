@@ -89,6 +89,10 @@ button.nav{font-family:inherit;background:none;border:0;padding:0;cursor:pointer
 .leftcol>.card.closed{flex:none;align-self:stretch}
 .chat-wrap{flex:1}
 .sidebar{width:300px;flex-shrink:0}
+.rightcol{width:300px;flex-shrink:0;display:flex;flex-direction:column;gap:1rem;min-height:0}
+.rightcol>.card{width:auto}
+.rightcol>.guardcard{flex:3 1 0}.rightcol>.obscard{flex:2 1 0}
+.rightcol>.card.closed{flex:none;align-self:stretch}
 .scroll{flex:1;overflow-y:auto;padding:.25rem .85rem .9rem}
 
 /* security cards */
@@ -183,7 +187,6 @@ textarea#msg:focus{border-color:var(--plum)}
 .tg.warn{background:var(--red-l);border-color:var(--red-b);color:#9b2c2c}
 .tg.stress{background:var(--lilac);border-color:var(--lilac-b);color:var(--plum)}
 .ucf{margin:.6rem .85rem 0;display:flex;flex-direction:column;gap:.3rem}
-.ucf input[type=search]{width:100%;font-family:inherit;font-size:.7rem;font-weight:400;border:1px solid var(--border);border-radius:var(--radius);background:#fff;padding:.28rem .4rem;color:var(--text)}
 .ucf-grp>summary{cursor:pointer;font-size:.66rem;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.04em;user-select:none}
 .ucf-c{font-weight:700;color:var(--plum);text-transform:none;letter-spacing:0}
 .ucf-opts{display:flex;flex-direction:column;gap:.2rem;padding:.25rem 0 .1rem .2rem}
@@ -250,8 +253,8 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
 @media (max-width:1100px){
   body{height:auto;overflow:auto}
   .body{flex-direction:column}
-  .scenarios,.leftcol,.sidebar{width:auto}
-  .leftcol>.card{flex:none}
+  .scenarios,.leftcol,.rightcol,.sidebar{width:auto}
+  .leftcol>.card,.rightcol>.card{flex:none}
   .chat-wrap{order:-1;height:75vh}
   .scenarios .scroll,.leftcol .scroll{max-height:60vh}
 }
@@ -290,9 +293,7 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
   <div class="leftcol">
   <aside class="card">
     <div class="card-h"><h2>Industry Use Cases</h2></div>
-    <div class="info">Pick a scenario to load its prompt. All data in the scenarios is synthetic.</div>
     <div class="ucf" id="ucf">
-      <input id="ucf-q" type="search" placeholder="Search use cases…" aria-label="Search use cases" autocomplete="off">
       <details class="ucf-grp"><summary>Vertical <span class="ucf-c" id="ucf-cv"></span></summary><div class="ucf-opts" id="ucf-v"></div></details>
       <details class="ucf-grp"><summary>Type <span class="ucf-c" id="ucf-ct"></span></summary><div class="ucf-opts" id="ucf-t"></div></details>
       <details class="ucf-grp"><summary>Guardrail <span class="ucf-c" id="ucf-cg"></span></summary><div class="ucf-opts" id="ucf-g"></div></details>
@@ -358,7 +359,8 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
     </div>
   </section>
 
-  <aside class="card sidebar">
+  <div class="rightcol">
+  <aside class="card sidebar guardcard">
     <div class="card-h"><h2>AI Guardrails</h2><span class="aux" id="overall">Idle</span></div>
     <div class="scroll">
       <div class="phase-label">Before the model</div>
@@ -381,10 +383,16 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
       </div>
       <div class="phase-label">Presidio entity scan</div>
       <div class="ent-section"><div class="ent-meta" id="ent-meta">min confidence: —</div><div id="ent-out"><span class="muted">Nothing scanned yet.</span></div></div>
+    </div>
+  </aside>
+  <aside class="card sidebar obscard">
+    <div class="card-h"><h2>AI Observability</h2><span class="aux" id="obs-aux">Langfuse</span></div>
+    <div class="scroll">
       <div class="phase-label">Request telemetry</div>
       <div class="ent-section"><div class="ent-meta">verdict · usage · cost · latency</div><div id="tele-out"><span class="muted">Send a message to see it.</span></div></div>
     </div>
   </aside>
+  </div>
 </div>
 
 <div class="body" id="tab-rag" hidden>
@@ -976,8 +984,8 @@ const BADGE_LABEL = { run: 'Stress', cmp: 'Compare', lnk: 'Link' };
 // ── Use-case filter ──────────────────────────────────────────────────────────
 // Filters the Industry Use Cases list by text, vertical, type, guardrail and "runnable on this Hub". Everything is derived
 // from the scenarios themselves (pack items and the built-in ones), so a new scenario shows up in the lists by itself.
-const ucf = { q: '', v: new Set(), t: new Set(), g: new Set() };       // ticked boxes: within a list "or", between lists "and"
-const ucActive = () => !!(ucf.q || ucf.v.size || ucf.t.size || ucf.g.size);
+const ucf = { v: new Set(), t: new Set(), g: new Set() };       // ticked boxes: within a list "or", between lists "and"
+const ucActive = () => !!(ucf.v.size || ucf.t.size || ucf.g.size);
 function facetsOf(v, it) {
   if (it.pack) {
     const type = CAT_LABEL[it.category] || it.category;
@@ -990,8 +998,7 @@ function facetsOf(v, it) {
 }
 function ucMatch(v, it) {
   const f = facetsOf(v, it);
-  return (!ucf.v.size || ucf.v.has(v.id)) && (!ucf.t.size || ucf.t.has(f.type)) && (!ucf.g.size || f.tags.some(x => ucf.g.has(x))) &&
-         (!ucf.q || ucf.q.toLowerCase().split(/\s+/).every(w => f.text.toLowerCase().includes(w)));
+  return (!ucf.v.size || ucf.v.has(v.id)) && (!ucf.t.size || ucf.t.has(f.type)) && (!ucf.g.size || f.tags.some(x => ucf.g.has(x)));
 }
 function drawUcFilter() {
   const items = VERTICALS.flatMap(v => v.groups.flatMap(g => g.items.map(it => [v, facetsOf(v, it)])));
@@ -1021,7 +1028,6 @@ function drawUcFilter() {
   const root = document.getElementById('ucf');
   if (!root.dataset.bound) {
     root.dataset.bound = '1';
-    document.getElementById('ucf-q').addEventListener('input', e => { ucf.q = e.target.value.trim(); renderVerticals(); });
     root.addEventListener('change', e => {
       const c = e.target.closest('input[data-k]');
       if (!c) return;
@@ -1029,8 +1035,7 @@ function drawUcFilter() {
       renderVerticals();
     });
     document.getElementById('ucf-x').addEventListener('click', () => {
-      ucf.q = ''; ucf.v.clear(); ucf.t.clear(); ucf.g.clear();
-      document.getElementById('ucf-q').value = '';
+      ucf.v.clear(); ucf.t.clear(); ucf.g.clear();
       renderVerticals();
     });
   }
@@ -1473,6 +1478,7 @@ function drawTargets() {              // all are lists in the toolbar: gateway, 
   document.getElementById('targets').innerHTML = list(region);
   document.querySelectorAll('#pickers select, #targets select').forEach(e => { e.onchange = () => {
     target[e.dataset.key] = e.value;
+    if (e.dataset.key === 'obs') document.getElementById('obs-aux').textContent = e.options[e.selectedIndex].text;
     if (!document.getElementById('tab-studio').hidden) showStudio();
   }; });
 }
