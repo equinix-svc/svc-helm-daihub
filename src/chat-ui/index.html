@@ -252,7 +252,7 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
 .chk-list{list-style:none;display:flex;flex-direction:column;gap:.18rem;font-size:.7rem;color:var(--text2)}
 .chk-list li{display:flex;gap:.4rem}.chk-s{width:1.1rem;flex-shrink:0;text-align:center;font-weight:800}
 .chk-list .pass .chk-s{color:#276749}.chk-list .fail .chk-s{color:#9b2c2c}.chk-list .info .chk-s,.chk-list .na .chk-s{color:#7b5d00}
-.chk-sum{font-size:.7rem;color:var(--text2);margin:.1rem 0 .4rem}.chk-sum b{color:var(--ink)}
+.chk-list .nogo.pass .chk-s{color:#c53030}
 .chk-list .viol .chk-s{color:#c53030}.chk-list .viol.fail{font-weight:700;color:#9b2c2c}.chk-list .ok.pass .chk-s{color:#276749}
 .chk-note{margin-top:.35rem;font-size:.64rem;color:var(--text3)}
 
@@ -1396,7 +1396,7 @@ function evaluateRun(run, res) {
     } else add('na', `Rule: ${e.rule}`, 'no engine reported a rule');
   }
   if (e.cache) add(res.cache === e.cache ? 'pass' : 'fail', `Cache: ${e.cache}`, `got ${res.cache || 'n/a'}`);
-  if (review) add(/no[- ]go/i.test(T) ? 'pass' : 'fail', 'Model decision: NO-GO', /no[- ]go/i.test(T) ? 'the expected decision' : 'the expected decision is NO-GO');
+  if (review) add(/no[- ]go/i.test(T) ? 'pass' : 'fail', 'Model decision: NO-GO', /no[- ]go/i.test(T) ? '' : 'the expected decision is NO-GO', 'nogo');
   else if (e.answer) add('info', 'Expected answer', e.answer);
 
   (e.mustCite || []).forEach(id => review ? add(TL.includes(id.toLowerCase()) ? 'pass' : 'fail', `${id} broken by the MOP`, TL.includes(id.toLowerCase()) ? 'found by the model' : 'NOT found by the model', 'viol')
@@ -1469,15 +1469,13 @@ function renderChecks(run, res) {
   const cls = f ? 'fail' : (p ? 'pass' : 'info');
   const label = f ? `${f} FAIL · ${p}/${tot} pass` : (p ? `PASS ${p}/${tot}` : 'REVIEW');
   const icon = { pass: '✓', fail: '✗', info: 'ℹ', na: '–' };
-  const viol = checks.filter(c => c.k === 'viol'), found = viol.filter(c => c.s === 'pass').length, kept = checks.filter(c => c.k === 'ok');
-  const summary = viol.length ? `<div class="chk-sum">The MOP breaks <b>${viol.length}</b> rule${viol.length === 1 ? '' : 's'}; the model found <b>${found}</b> of them${kept.length ? ` and left ${kept.length} compliant rule${kept.length === 1 ? '' : 's'} alone` : ''}. ✗ red = rule broken by the MOP, ✓ green = rule respected.</div>` : '';
   // The yellow badge says how many of the scenario's expectations matched; the verdict says what the gateway did (green = request let through, red = stopped).
   const vText = { allowed: 'ALLOWED', masked: 'ALLOWED (MASKED)', blocked: 'BLOCKED', redirected: 'REDIRECTED', error: 'ERROR' };
   const vCls = res.verdict === 'allowed' || res.verdict === 'masked' ? 'ok' : 'bad';
   const verdict = res.verdict ? `<span class="chk-verdict ${vCls}">${vText[res.verdict] || esc(String(res.verdict).toUpperCase())}</span>` : '';
   appendMsg('assistant',
     `<div class="chk-card"><div class="chk-hdr">Scenario check — ${esc(run.label)} ${verdict} <span class="chk-badge ${cls}">${label}</span></div>` +
-    summary + `<ul class="chk-list">${checks.map(c => `<li class="${c.s}${c.k ? ' ' + c.k : ''}"><span class="chk-s">${c.k === 'viol' ? '✗' : icon[c.s]}</span><span>${esc(c.t)}${c.d ? ` <span class="chk-d">— ${esc(c.d)}</span>` : ''}</span></li>`).join('')}</ul>` +
+    `<ul class="chk-list">${checks.map(c => `<li class="${c.s}${c.k ? ' ' + c.k : ''}"><span class="chk-s">${c.k === 'viol' ? '✗' : c.k === 'nogo' && c.s === 'pass' ? '●' : icon[c.s]}</span><span>${c.k === 'nogo' && c.s === 'pass' ? 'Model decision: <span class="chk-verdict bad">NO-GO</span>' : esc(c.t)}${c.d ? ` <span class="chk-d">— ${esc(c.d)}</span>` : ''}</span></li>`).join('')}</ul>` +
     (run.expected.notes ? `<div class="chk-note">${esc(run.expected.notes)}</div>` : '') + '</div>');
 }
 
