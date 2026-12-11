@@ -67,6 +67,7 @@ button.nav{font-family:inherit;background:none;border:0;padding:0;cursor:pointer
 #upload-log div.ok{color:#276749}#upload-log div.bad{color:var(--red)}
 #kb-docs table{font-size:.77rem;margin-top:.8rem}
 #kb-docs th,#kb-docs td{text-align:left;padding:.45rem .4rem;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+#kb-docs a{color:var(--red);font-weight:600;text-decoration:none} #kb-docs a:hover{text-decoration:underline}
 #kb-docs .del{font-family:inherit;font-size:.7rem;font-weight:600;color:var(--red);background:none;border:1px solid var(--border);border-radius:14px;padding:.18rem .6rem;cursor:pointer}
 .kb-empty,.kb-hint{font-size:.76rem;color:#5b6478;line-height:1.5;margin-top:.75rem}
 .kb-test textarea{width:100%;font-family:inherit;font-size:.78rem;border:1px solid var(--border);border-radius:8px;padding:.55rem;margin-top:.6rem;resize:vertical}
@@ -1556,7 +1557,9 @@ async function loadDocs(k) {
   ['Document', 'Passages', k.id === 'mine' ? 'Removed' : 'Added', ''].forEach(h => head.appendChild(el('th', h)));
   docs.forEach(d => {
     const tr = t.insertRow(), when = k.id === 'mine' ? d.expires : d.added;
-    tr.insertCell().textContent = d.name;
+    const a = el('a', d.name);       // opens the text of the document in a tab of its own (the same tab again for the next one)
+    a.href = 'api/kb/doc?kb=' + encodeURIComponent(k.id) + '&name=' + encodeURIComponent(d.name); a.target = 'dai-doc'; a.title = 'Read this document in another tab';
+    tr.insertCell().appendChild(a);
     tr.insertCell().textContent = d.chunks;
     tr.insertCell().textContent = when ? new Date(when * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '–';
     const c = tr.insertCell();

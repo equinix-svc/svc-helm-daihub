@@ -686,7 +686,7 @@ data:
     import boto3
     from botocore.config import Config
     import httpx
-    from fastapi import FastAPI, HTTPException, Request
+    from fastapi import FastAPI, HTTPException, Request, Response
     from fastembed import TextEmbedding
 
     QDRANT_URL = os.environ.get("QDRANT_URL", "http://qdrant:6333")
@@ -792,6 +792,24 @@ data:
             offset = result.get("next_page_offset")
             if offset is None:
                 return sorted(found.values(), key=lambda d: d["name"].lower())
+
+
+    def document_text(client: httpx.Client, kb: str, owner: str, name: str) -> str | None:
+        """The text of one document, rebuilt from its passages in order (the same rights as the list: "mine" is the owner's only)."""
+        parts, offset = [], None
+        while True:
+            body = {"limit": 256, "with_vector": False, "with_payload": ["text", "chunk"], "filter": scope(kb, owner, name)}
+            if offset is not None:
+                body["offset"] = offset
+            r = client.post(f"{QDRANT_URL}/collections/{collection(kb)}/points/scroll", json=body)
+            if r.status_code == 404:
+                return None
+            r.raise_for_status()
+            result = r.json()["result"]
+            parts += [(p["payload"].get("chunk", 0), p["payload"].get("text", "")) for p in result["points"] if p.get("payload")]
+            offset = result.get("next_page_offset")
+            if offset is None:
+                return "\n\n".join(t for _, t in sorted(parts, key=lambda x: x[0])) if parts else None
 
 
     def delete_points(client: httpx.Client, kb: str, flt: dict) -> None:
@@ -902,6 +920,19 @@ data:
         user, kb = user_of(request), kb_of(kb)
         with httpx.Client(timeout=20) as client:
             return {"docs": documents(client, kb, user)}
+
+
+    @app.get("/kb/doc")
+    def kb_doc(request: Request, kb: str = "shared", name: str = ""):
+        """A document as plain text, to read it in its own browser tab. Plain text only: nothing in it is ever run as a page."""
+        user, kb = user_of(request), kb_of(kb)
+        with httpx.Client(timeout=20) as client:
+            text = document_text(client, kb, user, name) if name else None
+        if text is None:
+            raise HTTPException(404, "document not found")
+        return Response(text, media_type="text/plain; charset=utf-8",
+                        headers={"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox",
+                                 "Cache-Control": "no-store"})
 
 
     @app.post("/kb/upload")
