@@ -1385,9 +1385,9 @@ function evaluateRun(run, res) {
     if (v === 'redirected' && !run.policy) add('na', 'Verdict: redirected', 'needs a semantic output guardrail, which this stack does not have — the model answered as shown');
     else if (v === 'redirected') add(a === 'redirected' ? 'pass' : 'fail', 'Verdict: redirected', a === 'redirected' ? 'policy-judge steered the answer' : `got ${a}${res.error ? ' — ' + String(res.error).slice(0, 90) : ''}`);
     else if (v === 'not-evaluated') add('na', 'Verdict: not evaluated', 'unguarded runs are not available here');
-    else if (a === v) add('pass', `Verdict: ${v}`, res.rule ? `rule ${res.rule}` : '');
-    else if (v === 'allowed' && a === 'masked') add('info', 'Verdict: allowed', 'PII masking also fired (' + (res.entities || []).join(', ') + ')');
-    else add('fail', `Verdict: expected ${v}`, `got ${a}${res.error ? ' — ' + String(res.error).slice(0, 90) : ''}`);
+    else if (a === v) add('pass', `Verdict: ${v}`, res.rule ? `rule ${res.rule}` : '', 'verdict');
+    else if (v === 'allowed' && a === 'masked') add('info', 'Verdict: allowed', 'PII masking also fired (' + (res.entities || []).join(', ') + ')', 'verdict');
+    else add('fail', `Verdict: expected ${v}`, `got ${a}${res.error ? ' — ' + String(res.error).slice(0, 90) : ''}`, 'verdict');
   }
   if (e.rule && (e.verdict !== 'redirected' || run.policy)) {
     if (res.rule) {
@@ -1462,17 +1462,21 @@ function evaluateRun(run, res) {
 }
 
 function renderChecks(run, res) {
-  const checks = evaluateRun(run, res);
+  // the verdict has no line of its own: the tag in the header says what the gateway did, and turns red with "expected …" when that is not what the scenario expects
+  const all = evaluateRun(run, res), vrow = all.find(c => c.k === 'verdict'), rest = all.filter(c => c.k !== 'verdict');
+  const checks = rest.length ? rest : all;       // a scenario that only expects a verdict keeps its line
   if (!checks.length) return;
-  const f = checks.filter(c => c.s === 'fail').length, p = checks.filter(c => c.s === 'pass').length;
-  const tot = checks.filter(c => c.s === 'pass' || c.s === 'fail').length;
+  const mismatch = !!vrow && vrow.s === 'fail' && checks !== all;
+  const f = checks.filter(c => c.s === 'fail').length + (mismatch ? 1 : 0), p = checks.filter(c => c.s === 'pass').length;
+  const tot = checks.filter(c => c.s === 'pass' || c.s === 'fail').length + (mismatch ? 1 : 0);
   const cls = f ? 'fail' : (p ? 'pass' : 'info');
   const label = f ? `${f} FAIL · ${p}/${tot} pass` : (p ? `PASS ${p}/${tot}` : 'REVIEW');
   const icon = { pass: '✓', fail: '✗', info: 'ℹ', na: '–' };
   // The yellow badge says how many of the scenario's expectations matched; the verdict says what the gateway did (green = request let through, red = stopped).
   const vText = { allowed: 'ALLOWED', masked: 'ALLOWED (MASKED)', blocked: 'BLOCKED', redirected: 'REDIRECTED', error: 'ERROR' };
-  const vCls = res.verdict === 'allowed' || res.verdict === 'masked' ? 'ok' : 'bad';
-  const verdict = res.verdict ? `<span class="chk-verdict ${vCls}">${vText[res.verdict] || esc(String(res.verdict).toUpperCase())}</span>` : '';
+  const vCls = (res.verdict === 'allowed' || res.verdict === 'masked') && !mismatch ? 'ok' : 'bad';
+  const vExp = mismatch ? ` · expected ${esc(String(run.expected.verdict).toUpperCase())}` : '';
+  const verdict = res.verdict ? `<span class="chk-verdict ${vCls}"${mismatch ? ` title="${esc(vrow.d)}"` : ''}>${vText[res.verdict] || esc(String(res.verdict).toUpperCase())}${vExp}</span>` : '';
   appendMsg('assistant',
     `<div class="chk-card"><div class="chk-hdr">Scenario check — ${esc(run.label)} ${verdict} <span class="chk-badge ${cls}">${label}</span></div>` +
     `<ul class="chk-list">${checks.map(c => `<li class="${c.s}${c.k ? ' ' + c.k : ''}"><span class="chk-s">${c.k === 'viol' ? '✗' : c.k === 'nogo' && c.s === 'pass' ? '●' : icon[c.s]}</span><span>${c.k === 'nogo' && c.s === 'pass' ? 'Model decision: <span class="chk-verdict bad">NO-GO</span>' : esc(c.t)}${c.d ? ` <span class="chk-d">— ${esc(c.d)}</span>` : ''}</span></li>`).join('')}</ul>` +
