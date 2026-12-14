@@ -1635,6 +1635,27 @@ data:
       ]
     }
 ---
+# Plain HTTP only redirects to HTTPS, on every host name and path, so that no login or API key is served over port 80.
+# The priority puts this ahead of every Ingress and IngressRoute. Port 80 stays open: Let's Encrypt HTTP-01 challenges
+# (/.well-known/acme-challenge/) are excluded, so cert-manager still answers them over plain HTTP.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: { name: https-redirect, namespace: ai-gateway }
+spec:
+  redirectScheme: { scheme: https, permanent: true }
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: { name: https-redirect, namespace: ai-gateway }
+spec:
+  entryPoints: [web]
+  routes:
+    - kind: Rule
+      match: PathPrefix(`/`) && !PathPrefix(`/.well-known/acme-challenge/`)
+      priority: 100000
+      middlewares: [{ name: https-redirect }]
+      services: [{ kind: TraefikService, name: noop@internal }]
+---
 # LiteLLM is the only service exposed outside the cluster (Traefik, any host name).
 apiVersion: networking.k8s.io/v1
 kind: Ingress
