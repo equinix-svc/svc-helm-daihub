@@ -274,6 +274,7 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
   <button class="nav tab active" type="button" data-tab="chat" aria-current="page">Distributed AI Hub Chat</button>
   <button class="nav tab" type="button" data-tab="rag">RAG</button>
   <button class="nav tab" type="button" data-tab="studio">Design Studio</button>
+  <button class="nav tab" type="button" data-tab="admin" id="nav-admin" hidden>Admin</button>
   <details class="dash" id="dash">
     <summary class="nav">Dashboards</summary>
     <div class="dash-menu">
@@ -441,6 +442,10 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
 
 <div class="studio" id="tab-studio" hidden>
   <iframe id="studio" title="Design Studio: the targeted hub" data-src="studio/"></iframe>
+</div>
+
+<div class="studio" id="tab-admin" hidden>
+  <iframe id="admin" title="Admin: gateway threat report" data-src="admin/report.html"></iframe>
 </div>
 
 <div class="studio" id="tab-bench" hidden>
@@ -1662,15 +1667,18 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') menus.forEac
 menus.forEach(m => m.addEventListener('click', e => { if (e.target.closest('a, button')) m.open = false; }));
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
   document.querySelectorAll('.tab').forEach(x => { x.classList.toggle('active', x === t); if (x === t) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
-  ['chat', 'rag', 'studio', 'bench'].forEach(n => { document.getElementById('tab-' + n).hidden = n !== t.dataset.tab; });
+  ['chat', 'rag', 'studio', 'admin', 'bench'].forEach(n => { document.getElementById('tab-' + n).hidden = n !== t.dataset.tab; });
   document.getElementById('bench-menu').classList.remove('active');
   document.getElementById('chatbar').hidden = t.dataset.tab !== 'chat';       // the toolbar only means something in Chat
   if (t.dataset.tab === 'studio') showStudio();
   if (t.dataset.tab === 'rag') loadKbs();
+  if (t.dataset.tab === 'admin') { const f = document.getElementById('admin'); if (!f.getAttribute('src')) f.setAttribute('src', f.dataset.src); }
 }));
+// Admin tab: shown only when nginx serves the report to this login (administrators, and a report is installed). Others get 403/404.
+fetch('admin/report.html', { method: 'HEAD' }).then(r => { document.getElementById('nav-admin').hidden = !r.ok; }).catch(() => {});
 document.querySelector('[data-bench="guardrails"]').addEventListener('click', () => {      // Benchmark > Guardrails: the Guardrail Bench service, loaded on first use
   document.querySelectorAll('.tab').forEach(x => { x.classList.remove('active'); x.removeAttribute('aria-current'); });
-  ['chat', 'rag', 'studio', 'bench'].forEach(n => { document.getElementById('tab-' + n).hidden = n !== 'bench'; });
+  ['chat', 'rag', 'studio', 'admin', 'bench'].forEach(n => { document.getElementById('tab-' + n).hidden = n !== 'bench'; });
   document.getElementById('bench-menu').classList.add('active');
   document.getElementById('chatbar').hidden = true;
   const f = document.getElementById('bench'); if (!f.getAttribute('src')) f.setAttribute('src', f.dataset.src);

@@ -24,6 +24,15 @@ server {
   location = /chat/config.json { default_type application/json; add_header Cache-Control "no-store"; return 200 '{"fqdn":"${FQDN}"}'; }
   # who passed the browser login (Traefik sets the header, replacing anything the client sent)
   location = /chat/api/whoami { default_type application/json; add_header Cache-Control "no-store"; return 200 '{"user":"$http_x_webauth_user"}'; }
+  # Admin tab: the gateway threat report, from ConfigMap admin-report (key report.html), for the administrators only
+  location = /chat/admin/report.html {
+    default_type text/html;
+    add_header Cache-Control "no-store";
+    add_header X-Content-Type-Options "nosniff";
+    add_header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+    if ($qdrant_admin = 0) { return 403 "The Admin tab is for the Hub administrators.\n"; }
+    alias /usr/share/nginx/admin/report.html;
+  }
   # previews for the side panel: PII entities and secrets
   location = /chat/api/analyze {
     resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
