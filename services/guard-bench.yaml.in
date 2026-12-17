@@ -3,7 +3,8 @@
 # Install on the first server (single: guard-bench.yaml, cluster: guard-bench-cluster.yaml):
 #   sudo k3s kubectl apply -f https://raw.githubusercontent.com/equinix-svc/svc-helm-daihub/main/services/guard-bench-cluster.yaml
 # Remove (this also deletes the volume with the saved runs): sudo k3s kubectl delete -f <same url>
-# Everyone with the link can watch; starting or stopping a run asks for the admin login (Middleware basic-auth, from chat-ui.yaml).
+# Everyone with the link can watch; starting or stopping a run asks for the admin login (Middleware basic-auth, from chat-ui.yaml),
+# and a login listed in ConfigMap rag-readonly can watch but not start or stop a run.
 # It calls the guardrail services directly, reads pod and node CPU from the metrics API (read-only) and caps every run.
 # Every finished run is saved as a JSON file on a small volume, so the last run stays loaded across restarts and updates.
 apiVersion: v1
@@ -74,6 +75,7 @@ spec:
           env:
             - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
             - { name: BASE_PATH, value: /guardrails }
+            - { name: RAG_READONLY, valueFrom: { configMapKeyRef: { name: rag-readonly, key: RAG_READONLY, optional: true } } }   # read-only logins
             - { name: DATA_DIR, value: /data/runs }
             - { name: PANW_PRISMA_AIRS_PROFILE, value: SVC-SEC-profile-EU-ALL }
             - { name: PANW_PRISMA_AIRS_API_KEY, valueFrom: { secretKeyRef: { name: litellm-env, key: PANW_PRISMA_AIRS_API_KEY, optional: true } } }

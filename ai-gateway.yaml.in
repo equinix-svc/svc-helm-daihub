@@ -401,6 +401,8 @@ spec:
             - { name: LLM_GUARD_URL, value: "http://llm-guard:8000" }
             - name: RAG_ADMINS                  # logins allowed to change the shared and industry knowledge bases
               valueFrom: { configMapKeyRef: { name: rag-admins, key: RAG_ADMINS, optional: true } }
+            - name: RAG_READONLY                # read-only logins: they search and read, and never upload or delete
+              valueFrom: { configMapKeyRef: { name: rag-readonly, key: RAG_READONLY, optional: true } }
           ports: [{ containerPort: 8000 }]
           startupProbe:
             httpGet: { path: /healthz, port: 8000 }

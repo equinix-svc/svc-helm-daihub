@@ -5,7 +5,7 @@ It reads CPU and memory of the guardrail pods from the Kubernetes metrics API (r
 gets too busy, the guardrails fail, or the gateway stops answering. Standard library only.
 
 GET  <BASE>/            the page
-GET  <BASE>/api/config  limits, targets and defaults
+GET  <BASE>/api/config  limits, targets and defaults, "readonly" for a read-only login (RAG_READONLY): its start and stop get a 403
 GET  <BASE>/api/status  state and the time series of the last run (?since=<second> returns only the new points)
 GET  <BASE>/api/runs    the saved runs, newest first
 GET  <BASE>/api/runs/<id>  one saved run, as JSON
@@ -30,6 +30,9 @@ KUBE_API = os.environ.get("KUBE_API", "https://kubernetes.default.svc")
 SA = "/var/run/secrets/kubernetes.io/serviceaccount"
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("PORT", "8080"))
+# read-only logins (ConfigMap rag-readonly, the same list as the knowledge bases): they watch and read runs, never start or stop one.
+# The login name comes from the Traefik basic-auth header, which replaces whatever the client sent.
+READONLY = {a.strip().lower() for a in os.environ.get("RAG_READONLY", "").split(",") if a.strip()}
 
 SERVICES = {
     "analyzer": os.environ.get("ANALYZER_URL", "http://presidio-analyzer:3000"),
@@ -726,6 +729,9 @@ class Handler(BaseHTTPRequestHandler):
         path = u.path[len(BASE):] if BASE and u.path.startswith(BASE) else u.path
         return path or "/", urllib.parse.parse_qs(u.query)
 
+    def _readonly(self):
+        return (self.headers.get("X-WebAuth-User") or "").strip().lower() in READONLY
+
     def do_GET(self):
         path, q = self._route()
         if self.path.rstrip("/") == BASE and not self.path.endswith("/") and BASE:
@@ -734,7 +740,7 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(HERE, "index.html"), "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
         if path == "/api/config":
-            return self._send(200, {"limits": LIMITS, "defaults": DEFAULTS, "targets": [{"id": t[0], "label": t[1]} for t in TARGETS],
+            return self._send(200, {"readonly": self._readonly(), "limits": LIMITS, "defaults": DEFAULTS, "targets": [{"id": t[0], "label": t[1]} for t in TARGETS],
                                     "elements": [{"id": e[0], "label": e[1]} for e in ELEMENTS]})
         if path == "/api/status":
             try:
@@ -759,6 +765,8 @@ class Handler(BaseHTTPRequestHandler):
             raw = json.loads(self.rfile.read(min(size, 4096)) or b"{}")
         except Exception:
             return self._send(400, {"error": "bad request"})
+        if path in ("/api/run", "/api/stop") and self._readonly():
+            return self._send(403, {"error": "This login is read-only: you can watch and read runs, not start or stop one."})
         if path == "/api/run":
             code, body = BENCH.start(raw if isinstance(raw, dict) else {})
             return self._send(code, body)

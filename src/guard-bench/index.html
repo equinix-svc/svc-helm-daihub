@@ -393,7 +393,7 @@ function paintAll() {
   $("status").textContent = running ? `Running ${Math.round(D.t || 0)} s` : st.charAt(0).toUpperCase() + st.slice(1);
   $("reason").textContent = D && D.reason ? D.reason : ""; $("reason").className = "crumb " + (st === "aborted" || st === "failed" ? "bad" : "warn");
   if (viewing) { $("dot").className = "dot"; $("status").textContent = "Saved run"; $("reason").className = "crumb warn"; $("reason").textContent = `Viewing the run of ${fmtDate(viewing)}${D && D.reason ? ": " + D.reason : ""}. Choose "Latest run" to go back.`; }
-  $("start").disabled = running; $("stop").disabled = !running;
+  $("start").disabled = running || RO; $("stop").disabled = !running || RO;
   document.querySelectorAll("aside input:not([data-soon])").forEach(i => { i.disabled = running || (i.id === "workers_end" && +$("steps").value === 1); });
   document.querySelectorAll("#targets button, #presets button, #engines button").forEach(b => { b.disabled = running; });
 
@@ -555,8 +555,10 @@ function verdict(tl, running) {
 }
 
 // ---------------------------------------------------------------- start
+let RO = false;   // read-only login: the server refuses start and stop; the buttons stay off
 async function init() {
   cfg = await (await fetch(API + "config")).json();
+  if (cfg.readonly) { RO = true; $("msg").textContent = "Read-only login: you can watch and read runs, not start one."; $("start").disabled = true; $("stop").disabled = true; }
   const T = $("targets");
   cfg.targets.forEach(t => {
     sel[t.id] = cfg.defaults.targets.includes(t.id);
