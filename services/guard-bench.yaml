@@ -816,7 +816,8 @@ data:
       .crumb { color:var(--bar-dim); } .crumb b { color:var(--bar-text); font-weight:500; }
       .grow { flex:1; }
       .top2 { background:var(--bar); border-bottom:1px solid var(--line); display:flex; align-items:center; gap:22px; padding:0 20px; height:40px; flex:none; font-size:13px; white-space:nowrap; overflow:hidden; }
-      .top2 .crumb { overflow:hidden; text-overflow:ellipsis; } .top2 .bad { color:var(--red-dark); } .top2 .warn { color:#a86100; }
+      .top2 .crumb { overflow:hidden; text-overflow:ellipsis; } .top2 label.crumb { flex:none; overflow:visible; }   /* the run selector keeps its width; a long message shrinks instead */
+      .top2 #reason { flex:0 1 auto; min-width:0; } .top2 .bad { color:var(--red-dark); } .top2 .warn { color:#a86100; }
       .top2 select { font:13px var(--font); color:var(--bar-text); background:#fff; border:1px solid #cfcfcf; border-radius:3px; padding:4px 8px; margin-left:6px; max-width:520px; cursor:pointer; }
       .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#9a9a9a; margin-right:7px; vertical-align:middle; }
       .dot.ok { background:var(--green); } .dot.bad { background:var(--red); } .dot.warn { background:var(--orange); }
