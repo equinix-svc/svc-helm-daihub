@@ -2,9 +2,20 @@
 # (DEMO_KEY comes from Secret chat-demo-key; the browser never sees it). A request with its own key in X-Api-Key uses that key.
 # Also serves the Qdrant dashboard to administrators (RAG_ADMINS, the same list that may change the shared knowledge bases).
 # The Authorization header carries the browser login (Traefik basic auth), so a user's own LiteLLM key travels in X-Api-Key.
-map $http_x_api_key $llm_auth {
-  default "Bearer $http_x_api_key";
-  ""      "Bearer ${DEMO_KEY}";
+# read-only logins (RAG_READONLY, comma separated): they cannot change documents, and chat with their own key (READONLY_KEY)
+# so their usage is counted apart from the demo key
+map "$http_x_webauth_user:${RAG_READONLY}" $readonly_user {
+  default 0;
+  "~*^([^:,]+):(?:[^,]*,)*\1(?:,|$)" 1;
+}
+map "$http_x_api_key:$readonly_user" $llm_auth {
+  default "Bearer $http_x_api_key";       # a key typed in the page is used as it is
+  "~^:1$" "Bearer ${READONLY_KEY}";
+  "~^:0$" "Bearer ${DEMO_KEY}";
+}
+map "$readonly_user:$uri" $readonly_write {
+  default 0;
+  "~^1:/chat/api/kb/(upload|delete)$" 1;
 }
 # Qdrant has no login of its own: the signed-in user is let through only when listed in RAG_ADMINS (comma separated)
 map "$http_x_webauth_user:${RAG_ADMINS}" $qdrant_admin {
@@ -52,6 +63,7 @@ server {
   }
   # knowledge bases of the RAG tab: rag-service decides rights from the signed-in user, so the header is set here
   location /chat/api/kb/ {
+    if ($readonly_write) { return 403 "This login is read-only.\n"; }
     resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
     set $svc http://rag-service.ai-gateway.svc.cluster.local:8000;
     rewrite ^/chat/api/(.*)$ /$1 break;

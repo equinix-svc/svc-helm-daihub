@@ -31,6 +31,7 @@ QDRANT_URL = os.environ.get("QDRANT_URL", "http://qdrant:6333")
 SHARED_COLLECTION = os.environ.get("QDRANT_COLLECTION", "knowledge-base")
 GUARD_URL = os.environ.get("LLM_GUARD_URL", "http://llm-guard:8000")
 ADMINS = {a.strip().lower() for a in os.environ.get("RAG_ADMINS", "").split(",") if a.strip()}
+READONLY = {a.strip().lower() for a in os.environ.get("RAG_READONLY", "").split(",") if a.strip()}   # logins that never write
 MODEL = os.environ.get("EMBED_MODEL", "BAAI/bge-small-en-v1.5")
 DIM = 384
 CHUNK_CHARS = 1800
@@ -219,6 +220,8 @@ def writer_of(request: Request, kb: str) -> str:
     if not (request.headers.get("content-type") or "").lower().startswith("application/json"):
         raise HTTPException(415, "send application/json")
     user = user_of(request)
+    if user in READONLY:
+        raise HTTPException(403, "this login is read-only")
     if kb != "mine" and user not in ADMINS:
         raise HTTPException(403, "only a knowledge base administrator can change this one")
     return user
@@ -247,9 +250,9 @@ def retrieve(payload: dict):
 def kb_list(request: Request):
     user = user_of(request)
     with httpx.Client(timeout=20) as client:
-        kbs = [{"id": kb, "label": label, "writable": kb == "mine" or user in ADMINS, "docs": len(documents(client, kb, user))}
+        kbs = [{"id": kb, "label": label, "writable": user not in READONLY and (kb == "mine" or user in ADMINS), "docs": len(documents(client, kb, user))}
                for kb, (label, _) in KBS.items()]
-    return {"user": user, "admin": user in ADMINS, "kbs": kbs,
+    return {"user": user, "admin": user in ADMINS, "readonly": user in READONLY, "kbs": kbs,
             "limits": {"chars": MAX_FILE_CHARS, "mineDocs": MINE_MAX_DOCS, "mineHours": MINE_TTL // 3600}}
 
 

@@ -3,7 +3,8 @@
 # Install on the first server (single: guard-bench.yaml, cluster: guard-bench-cluster.yaml):
 #   sudo k3s kubectl apply -f https://raw.githubusercontent.com/equinix-svc/svc-helm-daihub/main/services/guard-bench-cluster.yaml
 # Remove (this also deletes the volume with the saved runs): sudo k3s kubectl delete -f <same url>
-# Everyone with the link can watch; starting or stopping a run asks for the admin login (Middleware basic-auth, from chat-ui.yaml).
+# Everyone with the link can watch; starting or stopping a run asks for the admin login (Middleware basic-auth, from chat-ui.yaml),
+# and a login listed in ConfigMap rag-readonly can watch but not start or stop a run.
 # It calls the guardrail services directly, reads pod and node CPU from the metrics API (read-only) and caps every run.
 # Every finished run is saved as a JSON file on a small volume, so the last run stays loaded across restarts and updates.
 apiVersion: v1
@@ -18,7 +19,7 @@ data:
     gets too busy, the guardrails fail, or the gateway stops answering. Standard library only.
 
     GET  <BASE>/            the page
-    GET  <BASE>/api/config  limits, targets and defaults
+    GET  <BASE>/api/config  limits, targets and defaults, "readonly" for a read-only login (RAG_READONLY): its start and stop get a 403
     GET  <BASE>/api/status  state and the time series of the last run (?since=<second> returns only the new points)
     GET  <BASE>/api/runs    the saved runs, newest first
     GET  <BASE>/api/runs/<id>  one saved run, as JSON
@@ -43,6 +44,9 @@ data:
     SA = "/var/run/secrets/kubernetes.io/serviceaccount"
     HERE = os.path.dirname(os.path.abspath(__file__))
     PORT = int(os.environ.get("PORT", "8080"))
+    # read-only logins (ConfigMap rag-readonly, the same list as the knowledge bases): they watch and read runs, never start or stop one.
+    # The login name comes from the Traefik basic-auth header, which replaces whatever the client sent.
+    READONLY = {a.strip().lower() for a in os.environ.get("RAG_READONLY", "").split(",") if a.strip()}
 
     SERVICES = {
         "analyzer": os.environ.get("ANALYZER_URL", "http://presidio-analyzer:3000"),
@@ -739,6 +743,9 @@ data:
             path = u.path[len(BASE):] if BASE and u.path.startswith(BASE) else u.path
             return path or "/", urllib.parse.parse_qs(u.query)
 
+        def _readonly(self):
+            return (self.headers.get("X-WebAuth-User") or "").strip().lower() in READONLY
+
         def do_GET(self):
             path, q = self._route()
             if self.path.rstrip("/") == BASE and not self.path.endswith("/") and BASE:
@@ -747,7 +754,7 @@ data:
                 with open(os.path.join(HERE, "index.html"), "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8")
             if path == "/api/config":
-                return self._send(200, {"limits": LIMITS, "defaults": DEFAULTS, "targets": [{"id": t[0], "label": t[1]} for t in TARGETS],
+                return self._send(200, {"readonly": self._readonly(), "limits": LIMITS, "defaults": DEFAULTS, "targets": [{"id": t[0], "label": t[1]} for t in TARGETS],
                                         "elements": [{"id": e[0], "label": e[1]} for e in ELEMENTS]})
             if path == "/api/status":
                 try:
@@ -772,6 +779,8 @@ data:
                 raw = json.loads(self.rfile.read(min(size, 4096)) or b"{}")
             except Exception:
                 return self._send(400, {"error": "bad request"})
+            if path in ("/api/run", "/api/stop") and self._readonly():
+                return self._send(403, {"error": "This login is read-only: you can watch and read runs, not start or stop one."})
             if path == "/api/run":
                 code, body = BENCH.start(raw if isinstance(raw, dict) else {})
                 return self._send(code, body)
@@ -1178,7 +1187,7 @@ data:
       $("status").textContent = running ? `Running ${Math.round(D.t || 0)} s` : st.charAt(0).toUpperCase() + st.slice(1);
       $("reason").textContent = D && D.reason ? D.reason : ""; $("reason").className = "crumb " + (st === "aborted" || st === "failed" ? "bad" : "warn");
       if (viewing) { $("dot").className = "dot"; $("status").textContent = "Saved run"; $("reason").className = "crumb warn"; $("reason").textContent = `Viewing the run of ${fmtDate(viewing)}${D && D.reason ? ": " + D.reason : ""}. Choose "Latest run" to go back.`; }
-      $("start").disabled = running; $("stop").disabled = !running;
+      $("start").disabled = running || RO; $("stop").disabled = !running || RO;
       document.querySelectorAll("aside input:not([data-soon])").forEach(i => { i.disabled = running || (i.id === "workers_end" && +$("steps").value === 1); });
       document.querySelectorAll("#targets button, #presets button, #engines button").forEach(b => { b.disabled = running; });
 
@@ -1340,8 +1349,10 @@ data:
     }
 
     // ---------------------------------------------------------------- start
+    let RO = false;   // read-only login: the server refuses start and stop; the buttons stay off
     async function init() {
       cfg = await (await fetch(API + "config")).json();
+      if (cfg.readonly) { RO = true; $("msg").textContent = "Read-only login: you can watch and read runs, not start one."; $("start").disabled = true; $("stop").disabled = true; }
       const T = $("targets");
       cfg.targets.forEach(t => {
         sel[t.id] = cfg.defaults.targets.includes(t.id);
@@ -1429,6 +1440,7 @@ spec:
           env:
             - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
             - { name: BASE_PATH, value: /guardrails }
+            - { name: RAG_READONLY, valueFrom: { configMapKeyRef: { name: rag-readonly, key: RAG_READONLY, optional: true } } }   # read-only logins
             - { name: DATA_DIR, value: /data/runs }
             - { name: PANW_PRISMA_AIRS_PROFILE, value: SVC-SEC-profile-EU-ALL }
             - { name: PANW_PRISMA_AIRS_API_KEY, valueFrom: { secretKeyRef: { name: litellm-env, key: PANW_PRISMA_AIRS_API_KEY, optional: true } } }

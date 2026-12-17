@@ -26,6 +26,10 @@ spec:
               valueFrom: { secretKeyRef: { name: chat-demo-key, key: DEMO_KEY, optional: true } }
             - name: RAG_ADMINS                  # logins that may open the Qdrant dashboard
               valueFrom: { configMapKeyRef: { name: rag-admins, key: RAG_ADMINS, optional: true } }
+            - name: RAG_READONLY                # read-only logins: no changes to documents, chat with their own LiteLLM key
+              valueFrom: { configMapKeyRef: { name: rag-readonly, key: RAG_READONLY, optional: true } }
+            - name: READONLY_KEY                # that key (Secret readonly-key, created by hand)
+              valueFrom: { secretKeyRef: { name: readonly-key, key: READONLY_KEY, optional: true } }
           volumeMounts:
             - { name: admin-report, mountPath: /usr/share/nginx/admin, readOnly: true }     # report of the Admin tab (optional)
           ports: [{ containerPort: 80 }]
