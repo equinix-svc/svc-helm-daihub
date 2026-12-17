@@ -54,6 +54,10 @@ button.nav{font-family:inherit;background:none;border:0;padding:0;cursor:pointer
 /* test target */
 #targets{display:flex;align-items:center;gap:.45rem}
 .studio{flex:1;display:flex;min-height:0;padding:1rem 1.25rem}
+.studio.col{flex-direction:column}
+.subtabs{display:flex;gap:1.25rem;border-bottom:1px solid var(--border);padding:0 .25rem .45rem;margin-bottom:.7rem}
+button.subtab{font-family:inherit;font-weight:600;font-size:.82rem;color:#5b6478;background:none;border:0;border-bottom:2px solid transparent;padding:0 0 .3rem;cursor:pointer}
+button.subtab:hover,button.subtab.active{color:var(--red);border-bottom-color:var(--red)}
 .studio iframe{flex:1;border:0;border-radius:var(--radius);box-shadow:var(--shadow);background:#f1f5f8}
 
 /* RAG tab */
@@ -274,7 +278,6 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
   <button class="nav tab active" type="button" data-tab="chat" aria-current="page">Distributed AI Hub Chat</button>
   <button class="nav tab" type="button" data-tab="rag">RAG</button>
   <button class="nav tab" type="button" data-tab="studio">Design Studio</button>
-  <button class="nav tab" type="button" data-tab="admin" id="nav-admin" hidden>Admin</button>
   <details class="dash" id="dash">
     <summary class="nav">Dashboards</summary>
     <div class="dash-menu">
@@ -297,6 +300,7 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
   <span class="grow"></span>
   <span class="who"><span class="sdot" id="dot"></span><span id="status">Checking...</span></span>
   <span class="who" id="who" hidden>Signed in as <b id="user-name"></b></span>
+  <button class="nav tab" type="button" data-tab="admin" id="nav-admin" hidden>Admin</button>   <!-- last, at the right end; shown to administrators only -->
 </header>
 <div class="bar" id="chatbar">
   <button class="pbtn solid" id="new-chat" type="button">✦ New chat</button>
@@ -444,8 +448,11 @@ td{padding:.42rem .55rem;border-bottom:1px solid var(--border)}
   <iframe id="studio" title="Design Studio: the targeted hub" data-src="studio/"></iframe>
 </div>
 
-<div class="studio" id="tab-admin" hidden>
-  <iframe id="admin" title="Admin: gateway threat report" data-src="admin/report.html"></iframe>
+<div class="studio col" id="tab-admin" hidden>
+  <nav class="subtabs" aria-label="Admin sections">
+    <button class="subtab active" type="button" data-sub="threat" aria-current="page">Threat report</button>
+  </nav>
+  <iframe class="subpane" id="admin-threat" title="Admin: gateway threat report" data-src="admin/report.html"></iframe>
 </div>
 
 <div class="studio" id="tab-bench" hidden>
@@ -1672,8 +1679,17 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () =>
   document.getElementById('chatbar').hidden = t.dataset.tab !== 'chat';       // the toolbar only means something in Chat
   if (t.dataset.tab === 'studio') showStudio();
   if (t.dataset.tab === 'rag') loadKbs();
-  if (t.dataset.tab === 'admin') { const f = document.getElementById('admin'); if (!f.getAttribute('src')) f.setAttribute('src', f.dataset.src); }
+  if (t.dataset.tab === 'admin') showAdmin(document.querySelector('.subtab.active').dataset.sub);
 }));
+// Admin sub tabs: each has a button (data-sub=x) and a pane (id admin-x); a pane loads on first use
+function showAdmin(sub) {
+  document.querySelectorAll('.subtab').forEach(b => { const on = b.dataset.sub === sub; b.classList.toggle('active', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  document.querySelectorAll('.subpane').forEach(f => {
+    const on = f.id === 'admin-' + sub; f.hidden = !on;
+    if (on && !f.getAttribute('src')) f.setAttribute('src', f.dataset.src);
+  });
+}
+document.querySelectorAll('.subtab').forEach(b => b.addEventListener('click', () => showAdmin(b.dataset.sub)));
 // Admin tab: shown only when nginx serves the report to this login (administrators, and a report is installed). Others get 403/404.
 fetch('admin/report.html', { method: 'HEAD' }).then(r => { document.getElementById('nav-admin').hidden = !r.ok; }).catch(() => {});
 document.querySelector('[data-bench="guardrails"]').addEventListener('click', () => {      // Benchmark > Guardrails: the Guardrail Bench service, loaded on first use
