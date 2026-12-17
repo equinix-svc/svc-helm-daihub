@@ -26,9 +26,14 @@ spec:
               valueFrom: { secretKeyRef: { name: chat-demo-key, key: DEMO_KEY, optional: true } }
             - name: RAG_ADMINS                  # logins that may open the Qdrant dashboard
               valueFrom: { configMapKeyRef: { name: rag-admins, key: RAG_ADMINS, optional: true } }
+          volumeMounts:
+            - { name: admin-report, mountPath: /usr/share/nginx/admin, readOnly: true }     # report of the Admin tab (optional)
           ports: [{ containerPort: 80 }]
           readinessProbe: { httpGet: { path: /chat/, port: 80 }, periodSeconds: 5 }
           resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 64Mi } }
+      volumes:
+        - name: admin-report
+          configMap: { name: admin-report, optional: true }
 ---
 # Browser login for the chat page (the page has no login of its own). Users come from Secret basic-auth, created by Day 0 from
 # ADMIN_EMAIL and ADMIN_PASSWORD. removeHeader keeps the login out of the request that nginx forwards to LiteLLM.
