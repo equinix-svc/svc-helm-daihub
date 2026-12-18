@@ -340,6 +340,14 @@ write_files:
 
       # secrets must not linger in the clear after the unit has consumed them
       shred -u /etc/day0/params.env 2>/dev/null || rm -f /etc/day0/params.env
+      # cloud-init keeps its own copy of the same text (user-data, cloud-config and its cache file). Overwrite the secret values
+      # in place with x of the same length, so the cache stays valid and no key, token or password is left on disk.
+      if command -v perl >/dev/null 2>&1; then
+        find /var/lib/cloud -maxdepth 3 -type f \( -name user-data.txt -o -name user-data.txt.i -o -name cloud-config.txt -o -name obj.pkl \) 2>/dev/null |
+          while read -r f; do
+            perl -0pi -e 's/((?:GROQ_API_KEY|GEMINI_API_KEY|REGISTRY_TOKEN|ADMIN_PWD|ADMIN_PASSWORD)=\x27*)([^\x27\n\r\\ ]+)/$1.("x" x length($2))/ge' "$f" || true
+          done
+      fi
       date -Is > /var/log/day0-done
       echo "[$(date -Is)] day0-bootstrap done (role=$ROLE)"
 
